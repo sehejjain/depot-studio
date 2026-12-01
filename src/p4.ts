@@ -19,6 +19,8 @@ export function run(
       args,
       {
         cwd,
+        // The P4 client consults PWD when locating a directory-specific P4CONFIG.
+        env: { ...process.env, PWD: cwd },
         encoding: "utf8",
         windowsHide: true,
         maxBuffer: 24 * 1024 * 1024,

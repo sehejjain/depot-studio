@@ -13,7 +13,10 @@ import {
 } from "./review";
 import { Actions, confirm } from "./actions";
 import { FileSync } from "./sync";
+import { FileHistory } from "./fileHistory";
+import { ChangeEditor } from "./changeEditor";
 import { Scm } from "./scm";
+import { WorkspaceHub } from "./workspaceHub";
 import { streamMap } from "./streams";
 import { localSpec, run, type Row } from "./p4";
 
@@ -21,10 +24,13 @@ export function activate(context: v.ExtensionContext) {
   const out = v.window.createOutputChannel("Depot Studio");
   const s = new Session(context, out),
     h = new History(s),
-    actions = new Actions(s),
+    changeEditor = new ChangeEditor(s),
+    actions = new Actions(s, changeEditor),
     scm = new Scm(s),
+    workspaceHub = new WorkspaceHub(s),
     fileSync = new FileSync(s);
   const timeLapse = new TimeLapse(s, h);
+  const fileHistory = new FileHistory(s, h);
   const changes = new Views(s, "changes"),
     workspace = new Views(s, "workspace");
   const status = v.window.createStatusBarItem(v.StatusBarAlignment.Left, 30);
@@ -57,9 +63,21 @@ export function activate(context: v.ExtensionContext) {
   }
   context.subscriptions.push(
     out,
+    s.pages,
+    changeEditor,
+    fileHistory,
     h,
     s.changed,
     scm,
+    workspaceHub,
+    v.window.createTreeView("depotStudio.lineOrigin", {
+      treeDataProvider: {
+        getTreeItem: (item: v.TreeItem) => item,
+        getChildren: () => h.originItems(),
+        onDidChangeTreeData: h.inspectEvent.event,
+      },
+    }),
+    v.window.onDidChangeActiveTextEditor((e) => h.activeEditor(e)),
     v.languages.registerHoverProvider(
       [{ scheme: "file" }, { scheme: "p4-revision" }],
       h,
@@ -99,6 +117,7 @@ export function activate(context: v.ExtensionContext) {
     s.changed.event(() => {
       changes.clear();
       workspace.clear();
+      workspaceHub.refresh();
       h.refresh();
       void scm.refresh().catch((e) => out.appendLine(String(e)));
       void fileSync.update();
@@ -154,13 +173,18 @@ export function activate(context: v.ExtensionContext) {
     ),
   );
   reg("folders", () => compareFolders(s));
+  reg("openWorkspaceHub", async () => {
+    await v.commands.executeCommand("setContext", "depotStudio.hubOpen", true);
+    await v.commands.executeCommand("depotStudio.workspaceHub.focus");
+  });
+  reg("refreshWorkspaceHub", () => workspaceHub.refresh());
   reg("connect", async (dir?: string) => {
     const firstConnection = !context.workspaceState.get("directory");
     await s.connect(typeof dir === "string" ? dir : undefined);
     if (!s.cwd) return;
     await v.commands.executeCommand("workbench.view.scm");
     if (firstConnection)
-      await v.commands.executeCommand("depotStudio.changes.focus", {
+      await v.commands.executeCommand("depotStudio.fileHistory.focus", {
         preserveFocus: true,
       });
   });
@@ -199,7 +223,14 @@ export function activate(context: v.ExtensionContext) {
               ? ("shelved" as const)
               : ("submitted" as const),
         }
-      : { id: scm.changeId(target), mode: "pending" as const };
+      : {
+          id: scm.changeId(target),
+          mode:
+            target.resourceStates.length > 0 &&
+            target.resourceStates.every((file) => file.contextValue === "p4Shelved")
+              ? ("shelved" as const)
+              : ("pending" as const),
+        };
   reg("reviewDetails", (target: Item | v.SourceControlResourceGroup) => {
     const { id, mode } = targetChange(target);
     return review(s, s.cwd, id, mode);
@@ -209,7 +240,7 @@ export function activate(context: v.ExtensionContext) {
     return openChangeDiff(s, s.cwd, id, mode);
   });
   reg("changeFileDiff", openFileDiff.bind(null, s));
-  reg("shelfWorking", (target: Item) => {
+  reg("shelfWorking", (target: Item | v.SourceControlResourceState) => {
     const args = target.command?.arguments;
     if (args)
       return openFileDiff(s, args[0], args[1], args[2], args[3], args[4], true);
@@ -220,15 +251,6 @@ export function activate(context: v.ExtensionContext) {
   reg("search", () => searchChanges(s));
   reg("map", () => streamMap(s, actions));
   reg("revisionDiff", (cwd: string, r: Row) => h.diff(cwd, r));
-  reg("history", async (uri?: v.Uri) => {
-    const { cwd, depot } = await h.file(uri);
-    const row = await h.pick(
-      cwd,
-      depot,
-      "File history · select a revision to compare",
-    );
-    if (row) await h.diff(cwd, row);
-  });
   reg("compare", (uri?: v.Uri) => h.compare(uri));
   reg("diffHave", (arg?: v.Uri | v.SourceControlResourceState) => {
     if (arg && "resourceUri" in arg && arg.command?.command === "vscode.diff")
@@ -244,6 +266,11 @@ export function activate(context: v.ExtensionContext) {
   reg("diffHead", (uri?: v.Uri) => h.working("head", uri));
   const resourceUri = (target?: v.Uri | v.SourceControlResourceState) =>
     target && "resourceUri" in target ? target.resourceUri : target;
+  reg("history", (target?: v.Uri | v.SourceControlResourceState) =>
+    fileHistory.open(resourceUri(target)),
+  );
+  reg("moreFileHistory", () => fileHistory.more());
+  reg("fileHistoryDetails", (item: v.TreeItem) => fileHistory.details(item));
   reg("fileTimeline", async (target?: v.Uri | v.SourceControlResourceState) => {
     const uri = resourceUri(target) ?? v.window.activeTextEditor?.document.uri;
     if (!uri) throw new Error("Select a Perforce file to open its timeline.");
@@ -267,6 +294,7 @@ export function activate(context: v.ExtensionContext) {
   reg("closeTimeLapse", () => timeLapse.close());
   reg("previous", () => timeLapse.step(-1));
   reg("next", () => timeLapse.step(1));
+  reg("nextOriginBlock", () => h.nextBlock());
   reg("origin", () => h.origin());
   reg("copyDepot", async (uri?: v.Uri) => {
     const { depot, rev } = await h.file(uri);
@@ -323,7 +351,10 @@ export function activate(context: v.ExtensionContext) {
     actions.spec(node.kind, node.value, await s.directory()),
   );
   reg("applySpec", () => actions.applySpec());
+  reg("applyChangeSpec", (uri?: v.Uri) => changeEditor.apply(uri));
+  reg("refreshChangeSpec", (uri?: v.Uri) => changeEditor.refresh(uri));
   reg("visualTool", async () => {
+    const selectedFile = v.window.activeTextEditor?.document.uri;
     const cwd = await s.directory();
     if (!cwd) return;
     const tools = [
@@ -334,12 +365,16 @@ export function activate(context: v.ExtensionContext) {
       { label: "Update code review", verb: "reviewupdate", file: false },
       { label: "Workspace editor", verb: "client", file: false },
     ];
-    const tool = await v.window.showQuickPick(tools, { title: "Open in P4V" });
+    const tool = await s.pages.pick(tools, {
+      title: "Open in P4V",
+      actionLabel: "Open",
+    });
     if (!tool) return;
     let dir = cwd;
     const args = [tool.verb];
     if (tool.file) {
-      const uri = await s.currentFile();
+      if (!selectedFile) throw new Error("Open a workspace file first.");
+      const uri = await s.currentFile(selectedFile);
       dir = await s.directoryFor(uri);
       args.push(localSpec(uri.fsPath));
     }
@@ -387,8 +422,7 @@ export function activate(context: v.ExtensionContext) {
   reg("depotHistory", async (n: Item) => {
     const cwd = await s.directory();
     if (!cwd) return;
-    const r = await h.pick(cwd, n.value, "Depot file history");
-    if (r) await h.diff(cwd, r);
+    return fileHistory.openDepot(cwd, n.value);
   });
   reg("revertUnchanged", async () => {
     const cwd = await s.directory();
@@ -441,9 +475,12 @@ export function activate(context: v.ExtensionContext) {
     session: s,
     fileSync,
     history: h,
+    changeEditor,
+    fileHistory,
     timeLapse,
     changes,
     workspace,
+    workspaceHub,
     actions,
     scm,
     openReview: review.bind(null, s),

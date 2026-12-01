@@ -66,7 +66,7 @@ export async function sides(
   const depot = file.depotFile;
   if (localShelf)
     return [
-      revisionUri(cwd, depot, /delete/.test(file.action) ? "" : "@=" + id),
+      revisionUri(cwd, depot, "@=" + id),
       await localFile(s, cwd, depot),
     ] as const;
   const pair = revisionPair(file, mode !== "submitted", id);
@@ -83,7 +83,7 @@ export async function sides(
   const after =
     mode === "pending" && !/delete/.test(file.action)
       ? await localFile(s, cwd, depot)
-      : revisionUri(cwd, depot, pair.after);
+      : revisionUri(cwd, depot, mode === "shelved" ? "@=" + id : pair.after);
   return [revisionUri(cwd, depot, pair.before), after] as const;
 }
 
@@ -131,6 +131,7 @@ export async function openFileDiff(
     right,
     path.posix.basename(file.depotFile) +
       " · " +
+      (mode === "shelved" ? "Shelf " : "") +
       change +
       (local ? " ↔ working" : ""),
   );

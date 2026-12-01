@@ -2,7 +2,7 @@
   "name": "depot-studio",
   "displayName": "Depot Studio",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -55,6 +55,18 @@
   "contributes": {
     "commands": [
       {
+        "command": "depotStudio.openWorkspaceHub",
+        "title": "Open Workspace Hub",
+        "category": "Depot Studio",
+        "icon": "$(root-folder-opened)"
+      },
+      {
+        "command": "depotStudio.refreshWorkspaceHub",
+        "title": "Refresh Workspace Hub",
+        "category": "Depot Studio",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "depotStudio.connect",
         "title": "Connect or Switch Workspace…",
         "category": "Depot Studio",
@@ -92,8 +104,9 @@
       },
       {
         "command": "depotStudio.history",
-        "title": "Show File History…",
-        "category": "Depot Studio"
+        "title": "Show Perforce File History",
+        "category": "Depot Studio",
+        "icon": "$(history)"
       },
       {
         "command": "depotStudio.compare",
@@ -219,14 +232,15 @@
       },
       {
         "command": "depotStudio.newChange",
-        "title": "New Changelist…",
+        "title": "New Changelist",
         "category": "Depot Studio",
         "icon": "$(add)"
       },
       {
         "command": "depotStudio.editChange",
-        "title": "Edit Changelist Specification…",
-        "category": "Depot Studio"
+        "title": "Edit Changelist Specification",
+        "category": "Depot Studio",
+        "icon": "$(edit)"
       },
       {
         "command": "depotStudio.deleteChange",
@@ -396,10 +410,44 @@
         "title": "Close Time-Lapse",
         "icon": "$(close)",
         "category": "Depot Studio"
+      },
+      {
+        "command": "depotStudio.nextOriginBlock",
+        "title": "Next Block from Selected Changelist",
+        "icon": "$(arrow-down)",
+        "category": "Depot Studio"
+      },
+      {
+        "command": "depotStudio.applyChangeSpec",
+        "title": "Apply Changelist Specification",
+        "category": "Depot Studio",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "depotStudio.refreshChangeSpec",
+        "title": "Reload Changelist from Server",
+        "category": "Depot Studio",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "depotStudio.fileHistoryDetails",
+        "title": "Open Changelist Details",
+        "category": "Depot Studio",
+        "icon": "$(info)"
       }
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "depotStudio.refreshWorkspaceHub",
+          "when": "view == depotStudio.workspaceHub",
+          "group": "navigation"
+        },
+        {
+          "command": "depotStudio.openWorkspaceHub",
+          "when": "view == depotStudio.workspace",
+          "group": "navigation@1"
+        },
         {
           "command": "depotStudio.search",
           "when": "view == depotStudio.changes && depotStudio.connected",
@@ -428,6 +476,11 @@
         {
           "command": "depotStudio.closeTimeLapse",
           "when": "view == depotStudio.timeLapseView",
+          "group": "navigation"
+        },
+        {
+          "command": "depotStudio.nextOriginBlock",
+          "when": "view == depotStudio.lineOrigin",
           "group": "navigation"
         }
       ],
@@ -484,6 +537,11 @@
           "command": "depotStudio.filterOwners",
           "when": "view == depotStudio.workspace && viewItem =~ /^(clients|branches)$/",
           "group": "inline"
+        },
+        {
+          "command": "depotStudio.fileHistoryDetails",
+          "when": "view == depotStudio.fileHistory && viewItem == fileHistoryRevision",
+          "group": "inline"
         }
       ],
       "timeline/item/context": [
@@ -504,6 +562,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "depotStudio.refreshWorkspaceHub",
+          "when": "false"
+        },
         {
           "command": "depotStudio.editSpec",
           "when": "false"
@@ -567,6 +629,18 @@
         {
           "command": "depotStudio.closeTimeLapse",
           "when": "depotStudio.timeLapseOpen"
+        },
+        {
+          "command": "depotStudio.applyChangeSpec",
+          "when": "resourceLangId == depot-changespec"
+        },
+        {
+          "command": "depotStudio.refreshChangeSpec",
+          "when": "resourceLangId == depot-changespec"
+        },
+        {
+          "command": "depotStudio.fileHistoryDetails",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -592,17 +666,27 @@
         },
         {
           "command": "depotStudio.workingAnnotation",
-          "when": "depotStudio.connected && resourceScheme == file",
+          "when": "depotStudio.connected && resourceScheme == file && resourceLangId != depot-changespec",
           "group": "navigation@8"
         },
         {
-          "command": "depotStudio.fileTimeline",
-          "when": "depotStudio.connected && resourceScheme =~ /^(file|p4-revision|p4-annotate)$/",
+          "command": "depotStudio.history",
+          "when": "depotStudio.connected && resourceScheme =~ /^(file|p4-revision|p4-annotate)$/ && resourceLangId != depot-changespec",
           "group": "navigation@9"
         },
         {
           "command": "depotStudio.timeLapse",
-          "when": "depotStudio.connected && resourceScheme =~ /^(file|p4-revision)$/",
+          "when": "depotStudio.connected && resourceScheme =~ /^(file|p4-revision)$/ && resourceLangId != depot-changespec",
+          "group": "1_perforce"
+        },
+        {
+          "command": "depotStudio.applyChangeSpec",
+          "when": "resourceLangId == depot-changespec",
+          "group": "navigation"
+        },
+        {
+          "command": "depotStudio.refreshChangeSpec",
+          "when": "resourceLangId == depot-changespec",
           "group": "1_perforce"
         }
       ],
@@ -621,6 +705,11 @@
         }
       ],
       "scm/resourceState/context": [
+        {
+          "command": "depotStudio.shelfWorking",
+          "when": "scmProvider == depotStudio && scmResourceState == p4Shelved && !listMultiSelection",
+          "group": "1_diff"
+        },
         {
           "command": "depotStudio.diffHave",
           "when": "scmProvider == depotStudio && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection"
@@ -645,7 +734,7 @@
           "group": "1_inspect"
         },
         {
-          "command": "depotStudio.fileTimeline",
+          "command": "depotStudio.history",
           "when": "scmProvider == depotStudio && !listMultiSelection",
           "group": "1_inspect"
         }
@@ -744,12 +833,12 @@
         {
           "command": "depotStudio.refresh",
           "when": "scmProvider == depotStudio",
-          "group": "navigation@1"
+          "group": "1_perforce@0"
         },
         {
           "command": "depotStudio.newChange",
           "when": "scmProvider == depotStudio",
-          "group": "1_perforce@1"
+          "group": "navigation@1"
         },
         {
           "command": "depotStudio.submitDefault",
@@ -771,12 +860,12 @@
         {
           "command": "depotStudio.compareChange",
           "when": "scmProvider == depotStudio && !listMultiSelection",
-          "group": "inline@1"
+          "group": "inline@2"
         },
         {
           "command": "depotStudio.submit",
           "when": "scmProvider == depotStudio && !listMultiSelection",
-          "group": "inline@2"
+          "group": "2_change@1"
         },
         {
           "command": "depotStudio.shelve",
@@ -786,7 +875,7 @@
         {
           "command": "depotStudio.editChange",
           "when": "scmProvider == depotStudio && !listMultiSelection && scmResourceGroup != cl-default",
-          "group": "2_change@3"
+          "group": "inline@1"
         },
         {
           "command": "depotStudio.deleteChange",
@@ -809,6 +898,19 @@
     "views": {
       "scm": [
         {
+          "id": "depotStudio.workspaceHub",
+          "name": "Perforce Workspace Hub",
+          "visibility": "collapsed",
+          "icon": "media/studio.svg",
+          "when": "depotStudio.connected || depotStudio.hubOpen"
+        },
+        {
+          "id": "depotStudio.lineOrigin",
+          "name": "Selected Line Origin",
+          "when": "depotStudio.inspecting",
+          "visibility": "visible"
+        },
+        {
           "id": "depotStudio.timeLapseView",
           "name": "Perforce Time-Lapse",
           "type": "webview",
@@ -816,9 +918,16 @@
           "visibility": "visible"
         },
         {
-          "id": "depotStudio.changes",
+          "id": "depotStudio.fileHistory",
           "name": "Perforce History",
+          "when": "depotStudio.connected",
           "visibility": "visible",
+          "icon": "media/studio.svg"
+        },
+        {
+          "id": "depotStudio.changes",
+          "name": "Perforce Changelists",
+          "visibility": "collapsed",
           "icon": "media/studio.svg",
           "when": "depotStudio.connected"
         },
@@ -834,8 +943,13 @@
     "viewsWelcome": [
       {
         "view": "scm",
+        "when": "!depotStudio.connected && workspaceFolderCount == 0",
+        "contents": "[Open Workspace Hub](command:depotStudio.openWorkspaceHub)"
+      },
+      {
+        "view": "scm",
         "when": "!depotStudio.connected && workspaceFolderCount > 0",
-        "contents": "[Connect Perforce Workspace](command:depotStudio.connect)"
+        "contents": "[Connect Perforce Workspace](command:depotStudio.connect)\n[Open Workspace Hub](command:depotStudio.openWorkspaceHub)"
       }
     ],
     "configuration": {
@@ -859,6 +973,31 @@
           "scope": "machine",
           "description": "Path to the optional P4VC launcher for visual merging, image time-lapse and review requests."
         }
+      }
+    },
+    "languages": [
+      {
+        "id": "depot-changespec",
+        "aliases": [
+          "Perforce Changelist"
+        ],
+        "extensions": [
+          ".changespec"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "depot-changespec",
+        "scopeName": "source.depot-changespec",
+        "path": "./media/changespec.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[depot-changespec]": {
+        "editor.insertSpaces": false,
+        "editor.wordWrap": "on",
+        "editor.quickSuggestions": false
       }
     }
   }

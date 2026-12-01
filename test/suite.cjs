@@ -2,6 +2,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const v = require("vscode");
+const {
+  descriptions,
+  newChangeSpec,
+  assertTestChange,
+} = require("./changes.cjs");
 
 exports.run = async function () {
   const ext = v.extensions.getExtension("sehejjain.depot-studio");
@@ -12,6 +17,8 @@ exports.run = async function () {
   const file = v.Uri.file(process.env.STUDIO_TEST_FILE);
   const cwd = path.dirname(file.fsPath),
     cl = process.env.STUDIO_TEST_CL;
+  const firstCl = process.env.STUDIO_TEST_FIRST_CL;
+  const secondCl = process.env.STUDIO_TEST_SECOND_CL;
   const token = new v.CancellationTokenSource();
   await v.commands.executeCommand("depotStudio.connect", cwd);
   assert.equal(api.session.info.clientName, "studio-test");
@@ -19,12 +26,20 @@ exports.run = async function () {
   assert.deepEqual(
     sections.map((v) => v.id),
     [
+      "depotStudio.workspaceHub",
+      "depotStudio.lineOrigin",
       "depotStudio.timeLapseView",
+      "depotStudio.fileHistory",
       "depotStudio.changes",
       "depotStudio.workspace",
     ],
   );
   const categories = await api.changes.getChildren();
+  await require("./fileHistory.cjs").checkFileHistory(api, file);
+  await require("./changeSearch.cjs").checkChangeSearch(
+    file,
+    api.session.pages,
+  );
   assert.deepEqual(
     categories.map((c) => c.kind),
     ["shelved", "submitted"],
@@ -33,10 +48,65 @@ exports.run = async function () {
     categories[1].collapsibleState,
     v.TreeItemCollapsibleState.Expanded,
   );
+  await api.scm.refresh();
+  const group = api.scm.groups.get(cl),
+    def = api.scm.groups.get("default");
+  assert.equal(def.resourceStates.length, 0);
+  assert.ok(group.label.includes(descriptions.shelf.split("\n")[0]));
+  assert.ok(group.label.startsWith("#" + cl));
+  assert.equal(api.scm.changeId(group), cl);
+  const rows = group.resourceStates;
+  assert.deepEqual(
+    rows.map((r) => r.contextValue).sort(),
+    ["p4Opened", "p4Opened", "p4Shelved", "p4Shelved"],
+  );
+  assert.equal(new Set(rows.map((r) => r.resourceUri.toString())).size, 4);
+  const shelfSample = rows.find(
+    (r) =>
+      r.contextValue === "p4Shelved" &&
+      path.posix.basename(r.resourceUri.path) === "sample.txt",
+  );
+  assert.ok(shelfSample);
+  assert.equal(shelfSample.resourceUri.path, "/Shelved/depot/sample.txt");
+  assert.equal(
+    api.scm.provideFileDecoration(shelfSample.resourceUri).badge,
+    "S",
+  );
+  assert.match(shelfSample.decorations.tooltip, /shelved/i);
+  await v.commands.executeCommand(
+    shelfSample.command.command,
+    ...shelfSample.command.arguments,
+    true, // Native SCM appends preserveFocus to custom commands.
+  );
+  const shelfTab = v.window.tabGroups.activeTabGroup.activeTab;
+  const shelfDiff = shelfTab?.input;
+  assert.ok(shelfDiff instanceof v.TabInputTextDiff);
+  assert.equal(
+    shelfDiff.modified.toString(),
+    shelfSample.resourceUri.toString(),
+  );
+  assert.deepEqual(
+    [shelfDiff.original, shelfDiff.modified].map(
+      (uri) => JSON.parse(uri.query).version,
+    ),
+    ["#2", "@=" + cl],
+  );
+  assert.equal(
+    (await v.workspace.openTextDocument(shelfDiff.modified)).getText(),
+    "shelved line\nkeep this line\n",
+  );
+  await v.window.tabGroups.close(shelfTab);
+  await v.commands.executeCommand("depotStudio.shelfWorking", shelfSample);
+  const workingTab = v.window.tabGroups.activeTabGroup.activeTab;
+  assert.ok(workingTab.input instanceof v.TabInputTextDiff);
+  assert.equal(workingTab.input.modified.fsPath, file.fsPath);
+  assert.equal(JSON.parse(workingTab.input.original.query).version, "@=" + cl);
+  await v.window.tabGroups.close(workingTab);
   const shelf = (await api.changes.getChildren(categories[0])).find(
     (n) => n.value === cl,
   );
   assert.ok(shelf);
+  assert.equal(shelf.tooltip.trim(), descriptions.shelf);
   assert.equal(shelf.command, undefined);
   assert.equal(shelf.collapsibleState, v.TreeItemCollapsibleState.Collapsed);
   const shelfFiles = await api.changes.getChildren(shelf);
@@ -65,13 +135,6 @@ exports.run = async function () {
   );
   await v.commands.executeCommand("depotStudio.compareChange", shelf);
   assert.ok(!tabs().some((t) => t.input instanceof v.TabInputWebview));
-  await api.scm.refresh();
-  const group = api.scm.groups.get(cl),
-    def = api.scm.groups.get("default");
-  assert.equal(def.resourceStates.length, 0);
-  assert.match(group.label, /Review the shelf/);
-  assert.equal(api.scm.changeId(group), cl);
-  assert.equal(group.resourceStates.length, 2);
   const control = api.scm.control;
   assert.equal(control.inputBox.visible, false);
   assert.equal(def.hideWhenEmpty, true);
@@ -81,7 +144,7 @@ exports.run = async function () {
   assert.equal(await api.fileSync.update(file), "Synced #2");
   assert.equal(api.fileSync.item.command.arguments[0].fsPath, file.fsPath);
   assert.equal(control.acceptInputCommand.command, "depotStudio.submitDefault");
-  const draft = "Default change description";
+  const draft = descriptions.draft;
   control.inputBox.value = draft;
   await api.scm.submitDefault(
     {
@@ -103,7 +166,9 @@ exports.run = async function () {
     "depotStudio.reviewDetails",
     group,
   );
-  assert.ok(detailsPanel.webview.html.includes("Review the shelf"));
+  assert.ok(
+    detailsPanel.webview.html.includes(descriptions.shelf.split("\n")[0]),
+  );
   detailsPanel.dispose();
   const roots = await api.workspace.getChildren();
   assert.ok(
@@ -144,7 +209,8 @@ exports.run = async function () {
     token.token,
   );
   assert.equal(page.items.length, 1);
-  assert.equal(page.items[0].description, "rev 2 · studio · #2");
+  assert.equal(page.items[0].description, "rev 2 · teammate · #" + secondCl);
+  assert.equal(page.items[0].tooltip.trim(), descriptions.second);
   assert.equal(page.cursor, "1");
   const older = await api.history.provideTimeline(
     file,
@@ -208,7 +274,7 @@ exports.run = async function () {
   );
   assert.match(
     hover.contents[0].value.replaceAll("&nbsp;", " "),
-    /Add the first revision/,
+    /Document the initial request routes/,
   );
   assert.deepEqual(hover.contents[0].isTrusted.enabledCommands, [
     "depotStudio.review",
@@ -227,20 +293,20 @@ exports.run = async function () {
   ).filter((r) => r.lower);
   assert.deepEqual(
     annotation.map((r) => r.lower),
-    ["2", "1"],
+    [secondCl, firstCl],
   );
   const folderPage = await api.history.folderTimeline(
     [v.Uri.file(cwd)],
     { limit: 1 },
     token.token,
   );
-  assert.equal(folderPage.items[0].description, "#2 · studio");
+  assert.equal(folderPage.items[0].description, "#" + secondCl + " · teammate");
   const folderNext = await api.history.folderTimeline(
     [v.Uri.file(cwd)],
     { limit: 1, cursor: folderPage.cursor },
     token.token,
   );
-  assert.equal(folderNext.items[0].description, "#1 · studio");
+  assert.equal(folderNext.items[0].description, "#" + firstCl + " · studio");
   await v.commands.executeCommand("depotStudio.workingAnnotation", file);
   const editor = v.window.activeTextEditor;
   assert.equal(editor.document.uri.toString(), file.toString());
@@ -252,13 +318,21 @@ exports.run = async function () {
     ),
     undefined,
   );
-  assert.equal(api.history.attribution.get(file.toString())[1].lower, "1");
+  assert.equal(api.history.attribution.get(file.toString())[1].lower, firstCl);
+  editor.selection = new v.Selection(0, 0, 0, 0);
+  assert.equal(api.history.originItems()[0].label, "Working copy");
+  editor.selection = new v.Selection(1, 0, 1, 0);
+  const [subject, author, location] = api.history.originItems();
+  assert.equal(subject.command.arguments.at(-2), firstCl);
+  assert.equal(author.label, "studio");
+  assert.equal(location.label, "Line 2");
+  assert.equal(location.description, "Block 1 of 1");
   await v.commands.executeCommand("depotStudio.p4Annotate", file);
   assert.ok(api.history.focused.has(file.toString()));
   await editor.edit((builder) =>
     builder.insert(new v.Position(0, 0), "unsaved line\n"),
   );
-  assert.equal(api.history.attribution.get(file.toString())[2].lower, "1");
+  assert.equal(api.history.attribution.get(file.toString())[2].lower, firstCl);
   await v.commands.executeCommand("workbench.action.files.revert");
   await v.commands.executeCommand("depotStudio.p4Annotate", file);
   assert.equal(api.history.focused.has(file.toString()), false);
@@ -272,8 +346,26 @@ exports.run = async function () {
           t.input.modified.fsPath === file.fsPath,
       ),
   );
+  const timeouts = v.Uri.file(path.join(cwd, "timeouts.ts"));
+  await v.commands.executeCommand("depotStudio.workingAnnotation", timeouts);
+  const mixed = v.window.activeTextEditor;
+  const bulkLines = mixed.document
+    .getText()
+    .split("\n")
+    .flatMap((line, i) => (line.includes("export: 60") ? [i] : []));
+  assert.equal(bulkLines.length, 12);
+  mixed.selection = new v.Selection(bulkLines[0], 0, bulkLines[0], 0);
+  const [, bulkAuthor, bulkLocation] = api.history.originItems();
+  assert.equal(bulkAuthor.label, "teammate");
+  assert.equal(bulkLocation.description, "Block 1 of 12");
+  api.history.nextBlock();
+  assert.equal(mixed.selection.active.line, bulkLines[1]);
+  mixed.selection = new v.Selection(0, 0, 0, 0);
+  assert.equal(api.history.originItems()[1].label, "studio");
+  await v.commands.executeCommand("depotStudio.workingAnnotation", timeouts);
   const panel = await api.openReview(cwd, cl, "shelved");
-  assert.ok(panel.webview.html.includes("Review the shelf"));
+  assert.ok(panel.webview.html.includes(descriptions.shelf.split("\n")[0]));
+  assert.ok(panel.webview.html.includes(descriptions.shelf.split("\n").at(-1)));
   assert.ok(panel.webview.html.includes("Diff working"));
   assert.ok(panel.webview.html.includes("new.txt"));
   panel.dispose();
@@ -331,8 +423,8 @@ exports.run = async function () {
   );
   const local2 = path.join(path.dirname(cwd), "equal");
   fs.mkdirSync(local2);
-  fs.copyFileSync(file.fsPath, path.join(local2, "sample.txt"));
-  fs.copyFileSync(path.join(cwd, "new.txt"), path.join(local2, "new.txt"));
+  for (const name of ["sample.txt", "new.txt", "timeouts.ts"])
+    fs.copyFileSync(path.join(cwd, name), path.join(local2, name));
   assert.equal(
     (
       await api.folderDiff(
@@ -378,7 +470,7 @@ exports.run = async function () {
     cwd,
     ["change", "-i"],
     "Create test change",
-    "Change: new\nDescription:\n\tSubmit offline edit\n",
+    newChangeSpec(descriptions.offline),
   );
   const newId = form.match(/Change (\d+)/)[1];
   await api.actions.perform(
@@ -386,9 +478,56 @@ exports.run = async function () {
     ["reopen", "-c", newId, extra],
     "Move into test change",
   );
+  await api.session.raw(cwd, ["shelve", "-c", newId]);
+  await api.session.raw(cwd, ["reopen", "-c", "default", extra]);
+  await api.scm.refresh();
+  const shelfOnly = api.scm.groups.get(newId);
+  assert.deepEqual(
+    shelfOnly.resourceStates.map((r) => r.contextValue),
+    ["p4Shelved"],
+  );
+  assert.ok(
+    def.resourceStates.some(
+      (r) => r.contextValue === "p4Opened" && r.resourceUri.fsPath === extra,
+    ),
+  );
+  const shelfDetails = await v.commands.executeCommand(
+    "depotStudio.reviewDetails",
+    shelfOnly,
+  );
+  assert.ok(shelfDetails.webview.html.includes("offline.txt"));
+  assert.ok(shelfDetails.webview.html.includes("Diff working"));
+  shelfDetails.dispose();
+  await api.session.raw(cwd, ["shelve", "-d", "-c", newId]);
+  await api.scm.refresh();
+  assert.equal(api.scm.groups.get(newId).resourceStates.length, 0);
+  await api.session.raw(cwd, ["delete", "-c", newId, timeouts.fsPath]);
+  await api.session.raw(cwd, ["shelve", "-c", newId, timeouts.fsPath]);
+  await api.session.raw(cwd, ["revert", "-c", newId, timeouts.fsPath]);
+  await api.scm.refresh();
+  const [deletedShelf] = api.scm.groups.get(newId).resourceStates;
+  assert.equal(deletedShelf.contextValue, "p4Shelved");
+  await v.commands.executeCommand(
+    deletedShelf.command.command,
+    ...deletedShelf.command.arguments,
+  );
+  const deletionTab = v.window.tabGroups.activeTabGroup.activeTab;
+  assert.equal(
+    deletionTab.input.modified.toString(),
+    deletedShelf.resourceUri.toString(),
+  );
+  assert.equal(
+    (await v.workspace.openTextDocument(deletionTab.input.modified)).getText(),
+    "",
+  );
+  await v.window.tabGroups.close(deletionTab);
+  await api.session.raw(cwd, ["shelve", "-d", "-c", newId]);
+  await api.session.raw(cwd, ["reopen", "-c", newId, extra]);
   await api.actions.perform(cwd, ["submit", "-c", newId], "Submit test change");
   const [submitted] = await api.session.query(cwd, ["describe", "-s", newId]);
   assert.equal(submitted.status, "submitted");
+  assertTestChange(submitted);
+  assert.equal(submitted.desc.trim(), descriptions.offline);
   assert.equal(submitted.depotFile0, "//depot/offline.txt");
   await api.actions.perform(
     cwd,
@@ -420,6 +559,9 @@ exports.run = async function () {
       .flatMap((g) => g.tabs)
       .some((t) => t.label === "Stream map"),
   );
+  await require("./changeEditor.cjs").testChangeEditor(api, cwd);
+  await require("./annotation.cjs").testAnnotation(api, cwd);
+  await require("./workspaceHub.cjs").testWorkspaceHub(api, cwd);
   token.dispose();
   console.log("Depot Studio extension host checks passed.");
 };

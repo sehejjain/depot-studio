@@ -8,6 +8,7 @@ const {
   resolveCliArgsFromVSCodeExecutablePath,
 } = require("@vscode/test-electron");
 const { fixture } = require("./fixture.cjs");
+const { assertTestChange } = require("./changes.cjs");
 
 async function main() {
   const f = fixture();
@@ -68,6 +69,8 @@ async function main() {
       extensionTestsEnv: {
         ...f.env,
         STUDIO_TEST_CL: f.cl,
+        STUDIO_TEST_FIRST_CL: f.firstCl,
+        STUDIO_TEST_SECOND_CL: f.secondCl,
         STUDIO_TEST_FILE: f.file,
         STUDIO_INSTALLED: pkg ? "yes" : "",
       },
@@ -76,6 +79,11 @@ async function main() {
       f.p4(["-ztag", "-Mj", "changes", "-s", "shelved"]).trim().length > 0,
       true,
     );
+    for (const line of f
+      .p4(["-ztag", "-Mj", "changes", "-l"])
+      .trim()
+      .split("\n"))
+      assertTestChange(JSON.parse(line));
   } finally {
     f.dispose();
   }

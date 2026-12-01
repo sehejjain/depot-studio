@@ -8,11 +8,10 @@ type Folder = { kind: "local" | "depot"; name: string };
 type File = { uri: v.Uri; size: number; digest?: string; binary?: boolean };
 const limit = 2000,
   maxSize = 8 * 1024 * 1024;
-async function choose(side: string): Promise<Folder | undefined> {
-  const kind = await v.window.showQuickPick(
-    ["Workspace folder", "Depot folder"],
-    { title: "Compare folders · " + side },
-  );
+async function choose(s: Session, side: string): Promise<Folder | undefined> {
+  const kind = await s.pages.pick(["Workspace folder", "Depot folder"], {
+    title: "Compare folders · " + side,
+  });
   if (kind === "Workspace folder") {
     const [folder] =
       (await v.window.showOpenDialog({
@@ -24,7 +23,7 @@ async function choose(side: string): Promise<Folder | undefined> {
     if (folder) return { kind: "local", name: folder.fsPath };
   }
   if (kind === "Depot folder") {
-    const name = await v.window.showInputBox({
+    const name = await s.pages.input({
       title: "Choose " + side + " depot folder",
       prompt: "Depot directory, for example //depot/main",
       validateInput: (s) =>
@@ -163,9 +162,9 @@ export async function folderDiff(
 export async function compareFolders(s: Session) {
   const cwd = await s.directory();
   if (!cwd) return;
-  const left = await choose("left");
+  const left = await choose(s, "left");
   if (!left) return;
-  const right = await choose("right");
+  const right = await choose(s, "right");
   if (!right) return;
   try {
     const { changes, skipped } = await v.window.withProgress(

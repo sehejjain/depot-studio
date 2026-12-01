@@ -81,7 +81,7 @@ export async function streamMap(s: Session, actions: Actions) {
     const row = Number.isInteger(m?.index) ? ordered[m.index] : undefined;
     if (!row) return;
     try {
-      const which = await v.window.showQuickPick(
+      const which = await s.pages.pick(
         [
           "Inspect stream specification",
           "Switch workspace to stream",

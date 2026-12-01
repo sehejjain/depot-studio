@@ -10,21 +10,38 @@ Depot Studio brings Perforce file history, code review, and workspace operations
 
 The extension uses the P4 configuration and tickets available in the command’s working directory. File commands use the selected file’s directory. The sidebar uses the connection you select. In a multi-root workspace, **Connect or Switch Workspace** changes the sidebar connection. Commands run in trusted workspaces.
 
+## Open a client from the Workspace Hub
+
+Run **Depot Studio: Open Workspace Hub** from the Command Palette, or expand **Perforce Workspace Hub** in Source Control after connecting. The hub runs `p4 clients -u <user>` for your current Perforce user. You can also launch it from an empty window when your P4 connection is configured from your home directory.
+
+Expand a client to search its accessible root and alternate roots for saved `.code-workspace` files. Select a file marked **Open Workspace** to load its folders and settings in a new window. If several files match, each has its own row. If none are found, select the root marked **Open Folder**. Use the refresh icon after creating a workspace file or changing a client.
+
+Only the expanded client is searched. Discovery includes nested folders and skips symbolic-link entries, Git metadata, `.p4root` and `node_modules`. For a client rooted at the top of a drive, the hub checks the top level. Clients restricted to another host show their host name.
+
 ## Trace a change
 
-- **P4 Annotate** (person icon in the editor) groups consecutive lines by their originating changelist and author. Hover a line to see its submit description when available, timestamp, depot source and a link to review the change. New or edited lines show *Working copy*. The current-line-only mode and native `p4 annotate -u` output are available from the Command Palette.
-- **Open Perforce File Timeline** (history icon in the editor) opens VS Code’s **Explorer → Timeline** for the working file or a depot snapshot. Select a revision to diff it with its predecessor, or use **Annotate Revision** on the row. Folder and workspace timelines show submitted changelists.
-- **Open Perforce Time-Lapse** opens a revision slider in Source Control alongside the annotated editor. Move the slider or use its arrows to step through revisions. The editor follows an unchanged selected line across insertions or deletions. Select the submit description to review that changelist.
+- **P4 Annotate** (person icon in the editor) puts the changelist number beside each block of lines. Select a line to highlight every block from its change. **Selected Line Origin** in Source Control shows the full author, date, description subject and block number. Use the arrow to jump to the next block or select the subject to open the change. Edited lines show *Local* in the gutter and *Working copy* in the inspector.
+- **Perforce History** (history icon in the editor) follows the active file in Source Control. Select a revision to compare it with its predecessor. Use **Open Changelist Details** on a revision to read the full description and see the other files submitted with it. The history list remains available while reading a spec or a search tab. **Open Perforce File Timeline** also shows the file in VS Code’s Explorer Timeline.
 - **Compare Two Revisions**, **Compare Working File with Synced Revision**, and **Compare Working File with Head** open the native diff editor. **Show File Integration History** lists branch and merge records.
 - **Compare Folders** accepts any pairing of local and depot directories. It matches relative paths and opens added, edited and deleted text files in the native multi-file diff editor. Each side supports up to 2,000 files. Binary files and files over 8 MiB are omitted from text comparison and reported. Local traversal skips symbolic links, Git metadata and Perforce server metadata.
 
+### Open Time-Lapse
+
+1. Open a Perforce-tracked text file with at least one submitted revision.
+2. Press **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows or Linux. Run **Depot Studio: Open Perforce Time-Lapse**. You can also right-click the file in Explorer and choose **Depot Studio → Open Perforce Time-Lapse**.
+3. In **Source Control → Perforce Time-Lapse**, drag the revision slider or use its arrows. The annotated editor follows the selected revision and tracks an unchanged line across insertions and deletions. Select the changelist subject to review the change.
+
 ## Review and submit
 
-Open **Source Control** and select the Perforce repository. Each pending changelist has a group, including empty numbered changes. File badges show edits (M), adds (A), deletes (D), and moves (R). Select a file to see its diff, or hover it to open the working copy or move it to another changelist. The group menu includes **Open Changelist Diff**, **Submit Changelist**, and shelving actions for numbered changes. Use the repository menu to create a changelist or preview offline work.
+Open **Source Control** and select the Perforce repository. Each pending changelist has a group, including empty numbered changes. Working files show edits (M), adds (A), deletes (D), and moves (R). Select a working file to see its diff, or hover it to open the working copy or move it to another changelist. The group menu includes **Open Changelist Diff**, **Submit Changelist**, and shelving actions for numbered changes. Use the repository menu to create a changelist or preview offline work.
+
+Shelved files appear in their numbered changelist with an S badge. If a file is both open and shelved, each version has its own row. Select the shelf row to compare it with its depot base, or choose **Compare Shelf with Working File** from its context menu. The repository badge counts opened files.
 
 When the default changelist contains files, type a description in the Perforce Source Control input and press **Ctrl+Enter** (**Cmd+Enter** on macOS) to submit the default changelist. Confirm the file list before submission. Numbered changelists use their own descriptions.
 
-**Perforce History** shows recent submitted changelists. Expand **Shelved** to browse shelves. Expand a changelist to see its files in the sidebar. A file opens its native diff. On a shelved file, **Compare Shelf with Working File** compares against your workspace. **Find Changelists** searches by author, depot path or number and opens the native multi-file diff.
+Use the pencil on a numbered changelist to edit its complete Perforce specification. **New Changelist** opens an empty form with the description placeholder selected. The named tab supports multiline descriptions, Files, Jobs and custom fields. Saving keeps the draft in VS Code’s local workspace storage. **Apply Changes** updates the server. A new form opens under the number Perforce assigns. Use **Reload Changelist from Server** to resolve a stale draft.
+
+**Perforce Changelists** groups submitted changes and shelves. Expand a changelist to see its files or compare a shelved file with the working copy. **Find Changelists** opens a searchable tab for submitted changes, pending changes, shelves and changelist numbers. Expand a result for its full description or open its diff and return to the same results. File selections for sync, reconcile and resolve also stay open with their filters and checkboxes when you switch tabs.
 
 Choose **Open Changelist Details** from a changelist’s context menu for the full description, linked jobs, filterable file table or review URL. Set **Code Review URL** to copy links to your team’s P4 Code Review server.
 
@@ -53,4 +70,6 @@ Press F5 to launch an Extension Development Host. To run the integration suite, 
 
 ## Credits
 
-Matt Crouch’s [Perforce for VS Code](https://github.com/mjcrouch/vscode-perforce), which continued Stef Levesque’s original extension, inspired this project. Depot Studio is an independent implementation. The [P4V release notes](https://help.perforce.com/helix-core/release-notes/current/p4vnotes.txt) and [P4 command reference](https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/commands.html) inform the workflows.
+The Workspace Hub uses a native tree so its rows follow the workbench theme and keyboard navigation. Each client shows its name and root, following VS Code’s [Recent workspaces](https://github.com/microsoft/vscode/blob/b02eaa0ea4f0b0150b16488a3e6c291249cb646e/src/vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted.ts#L1116-L1157). Changelist search and specification drafts stay in editor tabs so you can inspect a diff and return to your place, as in VS Code’s [Search Editor](https://code.visualstudio.com/docs/editing/codebasics#_search-editor).
+
+Matt Crouch’s [Perforce for VS Code](https://github.com/mjcrouch/vscode-perforce) continued Stef Levesque’s original extension. Its [changelist specification editor](https://github.com/mjcrouch/vscode-perforce/blob/3cf339afd41d0097972e40e22c00bd10a650d948/src/SpecEditor.ts) inspired Depot Studio’s named form tabs, description selection and explicit Apply action. Depot Studio is an independent implementation. The [P4V release notes](https://help.perforce.com/helix-core/release-notes/current/p4vnotes.txt) and [P4 command reference](https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/commands.html) inform the workflows.
