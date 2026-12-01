@@ -4,7 +4,7 @@ Depot Studio brings Perforce file history, code review, and workspace operations
 
 ## Install and connect
 
-1. Download the VSIX from [GitHub Releases](https://github.com/sehejjain/depot-studio/releases/latest). Run **Extensions: Install from VSIX…** in VS Code and select the file.
+1. Download the VSIX from [GitHub Releases](https://github.com/sehejjain/p4-workbench/releases/latest). Run **Extensions: Install from VSIX…** in VS Code and select the file.
 2. Use VS Code 1.146 or later. Install the [P4 command-line client](https://www.perforce.com/downloads/helix-command-line-client-p4) on the machine running the extension host. In a terminal inside your workspace, check that `p4 info` reports the intended user, client and client root. Use `p4 login` if your server requires a ticket.
 3. Open that folder in VS Code. Open **Source Control** and select **Connect Perforce Workspace** or run **Depot Studio: Connect or Switch Workspace** from the Command Palette. If VS Code cannot find the executable, set **Depot Studio › Executable** to its full path in User Settings.
 

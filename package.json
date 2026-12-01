@@ -6,7 +6,7 @@
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
-  "repository": "https://github.com/sehejjain/depot-studio.git",
+  "repository": "https://github.com/sehejjain/p4-workbench.git",
   "engines": {
     "vscode": "^1.146.0"
   },
