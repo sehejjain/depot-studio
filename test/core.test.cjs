@@ -1,5 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { descriptions } = require("./changes.cjs");
 const {
   localSpec,
   indexed,
@@ -13,36 +14,48 @@ test("escapes literal Perforce filename wildcards once", () => {
 });
 test("decodes indexed fields in numeric order", () => {
   assert.deepEqual(
-    indexed({ rev0: "2", rev1: "1", change0: "12" }, "rev", ["rev", "change"]),
+    indexed({ rev0: "2", rev1: "1", change0: "1837462" }, "rev", [
+      "rev",
+      "change",
+    ]),
     [
-      { rev: "2", change: "12" },
+      { rev: "2", change: "1837462" },
       { rev: "1", change: "" },
     ],
   );
 });
 test("submitted and shelf diffs use the correct bases", () => {
-  assert.deepEqual(revisionPair({ rev: "3", action: "edit" }, false, "9"), {
+  const change = "1837469";
+  assert.deepEqual(revisionPair({ rev: "3", action: "edit" }, false, change), {
     before: "#2",
     after: "#3",
   });
-  assert.deepEqual(revisionPair({ rev: "3", action: "edit" }, true, "9"), {
+  assert.deepEqual(revisionPair({ rev: "3", action: "edit" }, true, change), {
     before: "#3",
-    after: "@=9",
-  });
-  assert.deepEqual(revisionPair({ rev: "1", action: "move/add" }, true, "9"), {
-    before: "",
-    after: "@=9",
+    after: "@=1837469",
   });
   assert.deepEqual(
-    revisionPair({ rev: "3", action: "move/delete" }, false, "9"),
+    revisionPair({ rev: "1", action: "move/add" }, true, change),
+    {
+      before: "",
+      after: "@=1837469",
+    },
+  );
+  assert.deepEqual(
+    revisionPair({ rev: "3", action: "move/delete" }, false, change),
     { before: "#2", after: "" },
   );
 });
 test("creates an empty changelist without moving opened default files", () => {
   const spec =
     "Change: new\n\nDescription:\n\t<enter description here>\n\nJobs:\n\tJOB-42\n\nFiles:\n\t//depot/file# edit\n";
-  const result = changeForm(spec, "Fix $&\nDetails:", true);
-  assert.match(result, /Description:\n\tFix \$&\n\tDetails:/);
+  const description = descriptions.draft
+    .replace("Clarify the default", () => "Fix $& syntax")
+    .replace("Describe", "Details:");
+  const result = changeForm(spec, description, true);
+  assert.ok(
+    result.includes("Description:\n\t" + description.replaceAll("\n", "\n\t")),
+  );
   assert.match(result, /\nJobs:\n\tJOB-42/);
   assert.doesNotMatch(result, /depot\/file|enter description/);
 });

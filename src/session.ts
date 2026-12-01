@@ -2,16 +2,20 @@ import * as v from "vscode";
 import * as path from "node:path";
 import { stat } from "node:fs/promises";
 import { run, tagged, type Row, type RunOptions } from "./p4";
+import { SelectionPages } from "./selection";
 
 export class Session {
   cwd = "";
   info: Row = {};
   generation = 0;
   readonly changed = new v.EventEmitter<void>();
+  readonly pages: SelectionPages;
   constructor(
     readonly state: v.ExtensionContext,
     readonly output: v.OutputChannel,
-  ) {}
+  ) {
+    this.pages = new SelectionPages(state.extensionUri);
+  }
   get exe() {
     return (
       v.workspace.getConfiguration("depotStudio").get<string>("executable") ||
@@ -61,8 +65,9 @@ export class Session {
         choices.length === 1
           ? choices[0].dir
           : (
-              await v.window.showQuickPick(choices, {
+              await this.pages.pick(choices, {
                 title: "Connect to a Perforce workspace",
+                actionLabel: "Connect",
               })
             )?.dir;
     }
@@ -72,6 +77,14 @@ export class Session {
       throw new Error(
         "P4 could not identify a client workspace. Check P4CLIENT and P4CONFIG, then reconnect.",
       );
+    if (
+      this.cwd &&
+      (dir !== this.cwd ||
+        info.clientName !== this.info.clientName ||
+        info.serverAddress !== this.info.serverAddress ||
+        info.userName !== this.info.userName)
+    )
+      this.pages.dispose();
     this.cwd = dir;
     this.info = info;
     this.generation++;

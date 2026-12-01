@@ -50,7 +50,7 @@ export class Views implements v.TreeDataProvider<Item> {
     return this.s.state.workspaceState.get("allCatalogOwners", false);
   }
   async pickOwners() {
-    const selected = await v.window.showQuickPick(
+    const selected = await this.s.pages.pick(
       [
         { label: "Only mine", description: this.s.info.userName, all: false },
         { label: "All owners", all: true },
@@ -147,12 +147,12 @@ export class Views implements v.TreeDataProvider<Item> {
       const changes = await this.s.query(cwd, args);
       const entries = changes.map((c) => {
         const n = new Item(
-          firstLine(c.desc) || "#" + c.change,
+          ["#" + c.change, firstLine(c.desc)].filter(Boolean).join(" · "),
           "change-" + p.kind,
           c.change,
           true,
           p.kind === "shelved" ? "archive" : "git-commit",
-          "#" + c.change + " · " + c.user,
+          c.user,
         );
         n.tooltip = c.desc;
         return n;
@@ -309,103 +309,4 @@ export class Views implements v.TreeDataProvider<Item> {
   }
 }
 
-export async function searchChanges(s: Session) {
-  const cwd = await s.directory();
-  if (!cwd) return;
-  const options = [
-    "Submitted in this client view",
-    "Submitted by user",
-    "Submitted under depot path",
-    "My pending changelists",
-    "All visible shelves",
-    "Open change number",
-  ];
-  const which = await v.window.showQuickPick(options, {
-    title: "Find changelists",
-  });
-  if (!which) return;
-  if (which === options[5]) {
-    const id = await v.window.showInputBox({
-      title: which,
-      validateInput: (t) =>
-        /^\d+$/.test(t) ? undefined : "Enter a changelist number.",
-    });
-    if (id)
-      await v.commands.executeCommand(
-        "depotStudio.review",
-        cwd,
-        id,
-        "submitted",
-      );
-    return;
-  }
-  const mode =
-    which === options[3]
-      ? "pending"
-      : which === options[4]
-        ? "shelved"
-        : "submitted";
-  const args = ["changes", "-l", "-s", mode];
-  let scope = "";
-  if (which === options[1] || which === options[2]) {
-    const input = await v.window.showInputBox({
-      title: which,
-      prompt:
-        which === options[1]
-          ? "Perforce username"
-          : "Depot filespec, for example //depot/main/...",
-      validateInput: (t) =>
-        which === options[2]
-          ? !t.startsWith("//")
-            ? "Start with //"
-            : undefined
-          : !t || t.startsWith("-")
-            ? "Enter a username"
-            : undefined,
-    });
-    if (!input) return;
-    if (which === options[1]) args.push("-u", input);
-    else scope = input;
-  } else if (which === options[0]) scope = "//" + s.info.clientName + "/...";
-  else if (which === options[3])
-    args.push("-u", s.info.userName, "-c", s.info.clientName);
-  let limit = 100;
-  for (;;) {
-    const rows = await s.query(cwd, [
-      ...args,
-      "-m",
-      String(limit + 1),
-      ...(scope ? [scope] : []),
-    ]);
-    const choices = rows.slice(0, limit).map((r) => ({
-      label: "#" + r.change + "  " + firstLine(r.desc),
-      description: r.user + " · " + r.client,
-      detail: r.desc,
-      id: r.change,
-    }));
-    if (rows.length > limit)
-      choices.push({
-        label: "Load older changes…",
-        description: "",
-        detail: "",
-        id: "",
-      });
-    const selected = await v.window.showQuickPick(choices, {
-      title: which,
-      matchOnDescription: true,
-      matchOnDetail: true,
-      placeHolder: "Filter by number, author or description",
-    });
-    if (!selected) return;
-    if (selected.id) {
-      await v.commands.executeCommand(
-        "depotStudio.review",
-        cwd,
-        selected.id,
-        mode,
-      );
-      return;
-    }
-    limit += 100;
-  }
-}
+export { searchChanges } from "./changeSearch";

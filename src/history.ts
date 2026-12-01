@@ -17,6 +17,15 @@ import {
   command,
 } from "./session";
 
+type OriginBlock = { id?: string; start: number; end: number };
+type OriginLayout = {
+  source: Array<Row | undefined>;
+  version: number;
+  lines: OriginBlock[];
+  byChange: Map<string, OriginBlock[]>;
+  width: string;
+};
+
 export class History
   implements v.TextDocumentContentProvider, v.TimelineProvider
 {
@@ -28,9 +37,102 @@ export class History
     before: {
       color: new v.ThemeColor("editorCodeLens.foreground"),
       margin: "0 1em 0 0",
-      backgroundColor: new v.ThemeColor("editor.lineHighlightBackground"),
     },
   });
+  readonly inspectEvent = new v.EventEmitter<void>();
+  private readonly layouts = new Map<string, OriginLayout>();
+  private readonly painted = new WeakMap<
+    v.TextEditor,
+    { layout: OriginLayout; id?: string }
+  >();
+  private inspecting = false;
+  private inspectedBlock?: OriginBlock;
+
+  originItems(): v.TreeItem[] {
+    const editor = v.window.activeTextEditor;
+    if (!editor) return [];
+    const uri = editor.document.uri;
+    const key = uri.toString();
+    const line = editor.selection.active.line;
+    const layout = this.layouts.get(key);
+    const block = layout?.lines[line];
+    if (!layout || !block || this.focused.has(key)) return [];
+    const row = this.attribution.get(key)?.[line];
+    if (!row)
+      return [
+        new v.TreeItem("Working copy"),
+        new v.TreeItem("This line has no submitted origin."),
+      ];
+
+    const subject = new v.TreeItem(row.subject || "#" + row.lower);
+    subject.iconPath = new v.ThemeIcon("git-commit");
+    subject.tooltip = "Open #" + row.lower;
+    const cwd =
+      uri.scheme === "file" ? path.dirname(uri.fsPath) : revisionData(uri).cwd;
+    subject.command = command(
+      "review",
+      "Open changelist",
+      cwd,
+      row.lower,
+      "submitted",
+    );
+
+    const author = new v.TreeItem(row.user);
+    author.description = ["#" + row.lower, row.time?.split(" ")[0]]
+      .filter(Boolean)
+      .join(" · ");
+    author.iconPath = new v.ThemeIcon("person");
+
+    const blocks = layout.byChange.get(row.lower)!;
+    const location = new v.TreeItem(
+      block.start === block.end
+        ? "Line " + (block.start + 1)
+        : "Lines " + (block.start + 1) + "–" + (block.end + 1),
+    );
+    location.description =
+      "Block " + (blocks.indexOf(block) + 1) + " of " + blocks.length;
+    location.iconPath = new v.ThemeIcon("list-selection");
+    if (blocks.length > 1) {
+      location.command = command(
+        "nextOriginBlock",
+        "Next block from this changelist",
+      );
+      location.tooltip = "Go to the next block from #" + row.lower;
+    }
+    return [subject, author, location];
+  }
+
+  nextBlock() {
+    const editor = v.window.activeTextEditor;
+    if (!editor) return;
+    const key = editor.document.uri.toString();
+    const layout = this.layouts.get(key);
+    const current = layout?.lines[editor.selection.active.line];
+    if (this.focused.has(key) || !current?.id || !layout) return;
+    const blocks = layout.byChange.get(current.id)!;
+    const target = blocks[(blocks.indexOf(current) + 1) % blocks.length];
+    editor.selection = new v.Selection(target.start, 0, target.start, 0);
+    editor.revealRange(editor.selection);
+  }
+
+  activeEditor(editor?: v.TextEditor) {
+    const key = editor?.document.uri.toString();
+    const layout =
+      key && !this.focused.has(key) ? this.layouts.get(key) : undefined;
+    const inspecting = !!layout?.lines.length;
+    const block = editor && layout?.lines[editor.selection.active.line];
+    if (this.inspecting === inspecting && this.inspectedBlock === block) return;
+    if (this.inspecting !== inspecting) {
+      this.inspecting = inspecting;
+      void v.commands.executeCommand(
+        "setContext",
+        "depotStudio.inspecting",
+        inspecting,
+      );
+    }
+    this.inspectedBlock = block;
+    this.inspectEvent.fire();
+  }
   private readonly inlineMark = v.window.createTextEditorDecorationType({
     after: {
       color: new v.ThemeColor("editorCodeLens.foreground"),
@@ -39,15 +141,17 @@ export class History
   });
   private readonly focused = new Set<string>();
   private readonly attribution = new Map<string, Array<Row | undefined>>();
-  private readonly workingCopies = new Map<string, Row[]>();
+  private readonly workingCopies = new Map<string, { rows?: Row[] }>();
   constructor(private readonly s: Session) {}
   dispose() {
     this.snapshots.dispose();
     this.events.dispose();
     this.marks.dispose();
+    this.inspectEvent.dispose();
     this.inlineMark.dispose();
     this.attribution.clear();
     this.workingCopies.clear();
+    this.layouts.clear();
   }
 
   refresh() {
@@ -280,12 +384,12 @@ export class History
         row: r,
       }));
       const more = {
-        label: "$(chevron-down) Older revisions…",
+        label: "Older revisions…",
         description: "",
         detail: "",
         row: undefined as Row | undefined,
       };
-      const item = await v.window.showQuickPick(
+      const item = await this.s.pages.pick(
         rows.length > 100 ? [...items, more] : items,
         { title, matchOnDescription: true, matchOnDetail: true },
       );
@@ -407,29 +511,42 @@ export class History
       viewColumn: source?.viewColumn,
       selection,
     });
-    this.paint(editor);
+    for (const visible of v.window.visibleTextEditors)
+      if (visible.document === editor.document) this.paint(visible);
     return { uri: snapshot, lines: rows.length };
   }
   async toggleWorking(uri?: v.Uri, focused = false) {
     const local = await this.s.currentFile(uri);
-    const editor = await v.window.showTextDocument(local);
+    await v.window.showTextDocument(local);
     const key = local.toString();
     if (this.workingCopies.has(key) && this.focused.has(key) === focused) {
-      this.workingCopies.delete(key);
-      this.focused.delete(key);
-      this.attribution.delete(key);
-      editor.setDecorations(this.marks, []);
-      editor.setDecorations(this.inlineMark, []);
+      this.clearWorking(key);
       return;
     }
     if (focused) this.focused.add(key);
     else this.focused.delete(key);
     if (!this.workingCopies.has(key)) await this.loadWorking(local);
-    else this.paint(editor);
+    else
+      for (const editor of v.window.visibleTextEditors)
+        if (editor.document.uri.toString() === key) this.paint(editor);
+  }
+
+  private clearWorking(key: string) {
+    this.workingCopies.delete(key);
+    this.focused.delete(key);
+    this.attribution.delete(key);
+    this.layouts.delete(key);
+    for (const editor of v.window.visibleTextEditors) {
+      if (editor.document.uri.toString() !== key) continue;
+      this.painted.delete(editor);
+      editor.setDecorations(this.marks, []);
+      editor.setDecorations(this.inlineMark, []);
+    }
+    this.activeEditor(v.window.activeTextEditor);
   }
   private async loadWorking(local: v.Uri) {
     const key = local.toString();
-    const pending: Row[] = [];
+    const pending = { rows: this.workingCopies.get(key)?.rows };
     this.workingCopies.set(key, pending);
     try {
       const cwd = await this.s.directoryFor(local);
@@ -447,17 +564,10 @@ export class History
         throw new Error("Choose a text file to annotate.");
       const rows = await this.origins(cwd, file.depotFile, file.haveRev);
       if (this.workingCopies.get(key) !== pending) return;
-      this.workingCopies.set(key, rows);
+      pending.rows = rows;
     } catch (e) {
       if (this.workingCopies.get(key) !== pending) return;
-      this.workingCopies.delete(key);
-      this.focused.delete(key);
-      this.attribution.delete(key);
-      for (const editor of v.window.visibleTextEditors)
-        if (editor.document.uri.toString() === key) {
-          editor.setDecorations(this.marks, []);
-          editor.setDecorations(this.inlineMark, []);
-        }
+      this.clearWorking(key);
       throw e;
     }
     for (const editor of v.window.visibleTextEditors)
@@ -465,7 +575,41 @@ export class History
   }
   selection(editor: v.TextEditor) {
     const key = editor.document.uri.toString();
-    if (!this.focused.has(key)) return;
+    if (editor === v.window.activeTextEditor) this.activeEditor(editor);
+    if (!this.focused.has(key)) {
+      const layout = this.layouts.get(key);
+      if (!layout) return;
+      const id = layout.lines[editor.selection.active.line]?.id;
+      const previous = this.painted.get(editor);
+      if (previous?.layout === layout && previous.id === id) return;
+      const marks = layout.lines.map((block, i) => {
+        const selected = id !== undefined && block.id === id;
+        const label = block.id ? "#" + block.id : "Local";
+        const color = selected
+          ? "editor.foreground"
+          : block.id
+            ? "descriptionForeground"
+            : "gitDecoration.modifiedResourceForeground";
+        return {
+          range: new v.Range(i, 0, i, 0),
+          renderOptions: {
+            before: {
+              contentText:
+                (selected ? "▎" : " ") + (block.start === i ? label : " "),
+              width: layout.width,
+              fontWeight: selected ? "bold" : "normal",
+              color: new v.ThemeColor(color),
+              backgroundColor: selected
+                ? new v.ThemeColor("editor.wordHighlightBackground")
+                : undefined,
+            },
+          },
+        };
+      });
+      editor.setDecorations(this.marks, marks);
+      this.painted.set(editor, { layout, id });
+      return;
+    }
     const index = editor.selection.active.line;
     const rows = this.attribution.get(key);
     if (!rows || index >= rows.length) {
@@ -491,57 +635,61 @@ export class History
   }
   paint(editor: v.TextEditor) {
     const key = editor.document.uri.toString();
-    const base = this.workingCopies.get(key);
-    if (base) {
-      const working = Array.from(
-        { length: editor.document.lineCount },
-        (_, i) => editor.document.lineAt(i).text,
-      );
-      const map = lineMap(
-        base.map((r) => r.data.replace(/\r?\n$/, "")),
-        working,
-      );
-      if (working.at(-1) === "") map.pop();
-      this.attribution.set(
-        key,
-        Array.from(map, (i) => (i === undefined ? undefined : base[i])),
-      );
+    const document = editor.document;
+    const working = this.workingCopies.get(key);
+    const source = working ? working.rows : this.attribution.get(key);
+    if (!source) return;
+    const layout = this.layouts.get(key);
+    if (layout?.source !== source || layout.version !== document.version) {
+      let rows = source;
+      if (working?.rows) {
+        const base = working.rows;
+        const text = Array.from(
+          { length: document.lineCount },
+          (_, i) => document.lineAt(i).text,
+        );
+        const map = lineMap(
+          base.map((r) => r.data.replace(/\r?\n$/, "")),
+          text,
+        );
+        if (text.at(-1) === "") map.pop();
+        rows = Array.from(map, (i) => (i === undefined ? undefined : base[i]));
+        this.attribution.set(key, rows);
+      }
+      const lines: OriginBlock[] = [];
+      const byChange = new Map<string, OriginBlock[]>();
+      let width = "Local".length;
+      for (let i = 0; i < Math.min(rows.length, document.lineCount); i++) {
+        const id = rows[i]?.lower;
+        let block = lines.at(-1);
+        if (!block || block.id !== id) {
+          block = { id, start: i, end: i };
+          if (id) {
+            const group = byChange.get(id);
+            if (group) group.push(block);
+            else byChange.set(id, [block]);
+            width = Math.max(width, id.length + 1);
+          }
+        }
+        block.end = i;
+        lines.push(block);
+      }
+      this.layouts.set(key, {
+        source,
+        version: document.version,
+        lines,
+        byChange,
+        width: width + 1 + "ch",
+      });
     }
-    const rows = this.attribution.get(editor.document.uri.toString());
-    if (!rows) return;
     if (this.focused.has(key)) {
-      editor.setDecorations(this.marks, []);
-      this.selection(editor);
-      return;
+      if (this.painted.delete(editor)) editor.setDecorations(this.marks, []);
+    } else if (!this.painted.has(editor)) {
+      editor.setDecorations(this.inlineMark, []);
     }
-    editor.setDecorations(this.inlineMark, []);
-    editor.setDecorations(
-      this.marks,
-      rows.slice(0, editor.document.lineCount).map((row, i) => {
-        const start =
-          i === 0 ||
-          row?.lower !== rows[i - 1]?.lower ||
-          row?.user !== rows[i - 1]?.user;
-        const label = row ? "#" + row.lower + "  " + row.user : "Working copy";
-        return {
-          range: new v.Range(i, 0, i, 0),
-          renderOptions: {
-            before: {
-              contentText: start
-                ? label.length > 18
-                  ? label.slice(0, 17) + "…"
-                  : label
-                : " ",
-              width: "19ch",
-              color: row
-                ? new v.ThemeColor("editorCodeLens.foreground")
-                : new v.ThemeColor("gitDecoration.modifiedResourceForeground"),
-            },
-          },
-        };
-      }),
-    );
+    this.selection(editor);
   }
+
   provideHover(doc: v.TextDocument, pos: v.Position) {
     const rows = this.attribution.get(doc.uri.toString());
     if (!rows || pos.line >= rows.length) return;
@@ -570,6 +718,7 @@ export class History
     return new v.Hover(card, doc.lineAt(pos.line).range);
   }
   forget(doc: v.TextDocument) {
+    this.layouts.delete(doc.uri.toString());
     this.focused.delete(doc.uri.toString());
     this.attribution.delete(doc.uri.toString());
     this.workingCopies.delete(doc.uri.toString());

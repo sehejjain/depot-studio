@@ -1,0 +1,9 @@
+{
+  "scopeName": "source.depot-changespec",
+  "patterns": [
+    { "name": "comment.line.number-sign", "match": "^#.*$" },
+    { "name": "entity.name.tag", "match": "^[A-Za-z][A-Za-z0-9_-]*(?=:)" },
+    { "name": "constant.numeric", "match": "(?<=^Change:)\\s*[0-9]+\\b" },
+    { "name": "string.unquoted", "match": "^\\s*//[^\\t\\r\\n]+" }
+  ]
+}

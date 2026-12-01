@@ -2,7 +2,8 @@ import * as v from "vscode";
 import * as path from "node:path";
 import { Session, firstLine } from "./session";
 import { syncSummary, syncTarget } from "./fileStatus";
-import { localSpec, changeForm } from "./p4";
+import { localSpec } from "./p4";
+import { ChangeEditor } from "./changeEditor";
 import type { Item } from "./views";
 
 export async function confirm(label: string, detail: string) {
@@ -19,7 +20,10 @@ export class Actions {
     string,
     { cwd: string; type: string; identity: string; original: string }
   >();
-  constructor(private s: Session) {}
+  constructor(
+    private s: Session,
+    private changeEditor: ChangeEditor,
+  ) {}
   async perform(cwd: string, args: string[], title: string, input?: string) {
     const text = await v.window.withProgress(
       { location: v.ProgressLocation.Notification, title, cancellable: false },
@@ -33,10 +37,15 @@ export class Actions {
     );
     return text;
   }
-  async pickChange(cwd: string, includeDefault = false) {
+  async pickChange(
+    cwd: string,
+    includeDefault = false,
+    title = "Select a pending changelist",
+  ) {
     const [info] = await this.s.query(cwd, ["info"]);
     const rows = await this.s.query(cwd, [
       "changes",
+      "-l",
       "-s",
       "pending",
       "-u",
@@ -47,18 +56,21 @@ export class Actions {
     const choices = rows.map((r) => ({
       label: "#" + r.change,
       description: firstLine(r.desc),
+      detail: (r.desc ?? "").trim().split(/\r?\n/).slice(1).join("\n").trim(),
       id: r.change,
     }));
     if (includeDefault)
       choices.unshift({
         label: "Default changelist",
         description: "",
+        detail: "",
         id: "default",
       });
     return (
-      await v.window.showQuickPick(choices, {
-        title: "Select a pending changelist",
+      await this.s.pages.pick(choices, {
+        title,
         matchOnDescription: true,
+        matchOnDetail: true,
       })
     )?.id;
   }
@@ -68,23 +80,26 @@ export class Actions {
     );
     const cwd = await this.s.directoryFor(uri);
     const file = localSpec(uri.fsPath);
-    const doc = v.workspace.textDocuments.find(
-      (d) => d.uri.toString() === uri.toString(),
-    );
-    if (
-      doc?.isDirty &&
-      [
-        "delete",
-        "revert",
-        "sync",
-        "rename",
-        "syncRevision",
-        "resolveFile",
-      ].includes(action)
-    )
-      throw new Error(
-        "Save or discard the unsaved editor changes before updating this file on disk.",
-      );
+    const overwritesFile = [
+      "delete",
+      "revert",
+      "sync",
+      "rename",
+      "syncRevision",
+      "resolveFile",
+    ].includes(action);
+    const checkWorkingFile = () => {
+      if (
+        overwritesFile &&
+        v.workspace.textDocuments.some(
+          (d) => d.isDirty && d.uri.toString() === uri.toString(),
+        )
+      )
+        throw new Error(
+          "Save or discard the unsaved editor changes before updating this file on disk.",
+        );
+    };
+    checkWorkingFile();
     if (action === "fileInfo") {
       const [result, opened] = await Promise.all([
         this.s.raw(cwd, ["fstat", "-Ol", file]),
@@ -116,13 +131,19 @@ export class Actions {
         ? ["add", "-f", uri.fsPath]
         : ["add", file];
     if (action === "reopen") {
-      const cl = await this.pickChange(cwd, true);
+      const cl = await this.pickChange(
+        cwd,
+        true,
+        "Move " + path.basename(uri.fsPath) + " to changelist",
+      );
       if (!cl) return;
       args = ["reopen", "-c", cl, file];
     }
     if (action === "rename") {
-      const target = await v.window.showInputBox({
+      const target = await this.s.pages.input({
         title: "Move opened file",
+        prompt: "New file name",
+        actionLabel: "Move file",
         value: path.basename(uri.fsPath),
         validateInput: (t) =>
           !t || /[\/\\]/.test(t) || [".", ".."].includes(t)
@@ -137,7 +158,7 @@ export class Actions {
       ];
     }
     if (action === "syncRevision") {
-      const id = await v.window.showInputBox({
+      const id = await this.s.pages.input({
         title: "Sync file to revision",
         prompt: "Revision number",
         validateInput: (t) =>
@@ -160,55 +181,61 @@ export class Actions {
       ))
     )
       return;
+    checkWorkingFile();
     await this.perform(cwd, args, "Perforce · " + action);
   }
   async change(action: string, id?: string, message?: string) {
     const cwd = await this.s.directory();
     if (!cwd) return;
-    if (action === "newChange") {
-      const desc = await v.window.showInputBox({
-        title: "Create an empty changelist",
-        prompt: "Description",
-        validateInput: (t) => (t.trim() ? undefined : "Enter a description."),
-      });
-      if (!desc) return;
-      const template = await this.s.raw(cwd, ["change", "-o"]);
-      await this.perform(
-        cwd,
-        ["change", "-i"],
-        "Create changelist",
-        changeForm(template, desc, true),
-      );
-      return;
-    }
+    if (action === "newChange") return this.changeEditor.open(cwd, "new");
     if (!id && action === "unshelve") {
       const rows = await this.s.query(cwd, [
         "changes",
+        "-l",
         "-s",
         "shelved",
         "-m",
         "200",
       ]);
       id = (
-        await v.window.showQuickPick(
+        await this.s.pages.pick(
           rows.map((r) => ({
             label: "#" + r.change,
             description: r.user + " · " + firstLine(r.desc),
+            detail: (r.desc ?? "")
+              .trim()
+              .split(/\r?\n/)
+              .slice(1)
+              .join("\n")
+              .trim(),
             id: r.change,
           })),
           { title: "Choose a shelf to unshelve", matchOnDescription: true },
         )
       )?.id;
-    } else if (!id) id = await this.pickChange(cwd, action === "submit");
+    } else if (!id) {
+      const titles: Record<string, string> = {
+        editChange: "Edit changelist",
+        deleteChange: "Delete empty changelist",
+        submit: "Select changelist to submit",
+        shelve: "Select changelist to shelve",
+        replaceShelf: "Select shelf to replace",
+        deleteShelf: "Select shelf to delete",
+      };
+      id = await this.pickChange(cwd, action === "submit", titles[action]);
+    }
     if (!id) return;
     if (id !== "default" && !/^[1-9]\d*$/.test(id))
       throw new Error("Select a numbered changelist.");
     if (action === "editChange") {
-      await this.spec("change", id, cwd);
-      return;
+      return this.changeEditor.open(cwd, id);
     }
     if (action === "unshelve") {
-      const dest = await this.pickChange(cwd, true);
+      const dest = await this.pickChange(
+        cwd,
+        true,
+        "Unshelve #" + id + " into changelist",
+      );
       if (!dest) return;
       const preview = await this.s.raw(cwd, [
         "unshelve",
@@ -246,9 +273,11 @@ export class Actions {
     if (action === "submit" && id === "default") {
       const description =
         message ??
-        (await v.window.showInputBox({
+        (await this.s.pages.input({
           title: "Submit the default changelist",
           prompt: "Submit description",
+          multiline: true,
+          actionLabel: "Review submission",
         }));
       if (!description?.trim()) return;
       actions.submit = ["submit", "-d", description];
@@ -332,12 +361,15 @@ export class Actions {
               ? localSpec(r.clientFile)
               : r.clientFile),
     }));
-    const selected = await v.window.showQuickPick(choices, {
+    const selected = await this.s.pages.pick(choices, {
       canPickMany: true,
+      actionLabel: operation === "sync" ? "Review sync" : "Review " + operation,
       title:
         operation === "sync"
           ? "Incoming revisions · " + syncSummary(rows, limited)
-          : "Preview " + operation + " · select files to apply",
+          : operation === "reconcile"
+            ? "Reconcile offline work"
+            : "Resolve files",
       placeHolder:
         operation === "sync"
           ? "Select files to sync to the listed revisions"
@@ -354,7 +386,7 @@ export class Actions {
     const flag =
       operation === "resolve"
         ? (
-            await v.window.showQuickPick(
+            await this.s.pages.pick(
               [
                 {
                   label: "Safe resolve",
@@ -413,10 +445,9 @@ export class Actions {
     );
   }
   async spec(type: string, id: string, cwd: string) {
+    if (type === "change") return this.changeEditor.open(cwd, id);
     if (
-      !["client", "branch", "stream", "label", "job", "change"].includes(
-        type,
-      ) ||
+      !["client", "branch", "stream", "label", "job"].includes(type) ||
       !id ||
       id.startsWith("-")
     )

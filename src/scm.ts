@@ -125,7 +125,7 @@ export class Scm implements v.FileDecorationProvider {
       if (!c.change) continue;
       labels.set(
         c.change,
-        [firstLine(c.desc), "#" + c.change].filter(Boolean).join(" · "),
+        ["#" + c.change, firstLine(c.desc)].filter(Boolean).join(" · "),
       );
       changes.set(c.change, []);
     }
