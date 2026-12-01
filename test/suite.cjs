@@ -1,0 +1,254 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const v = require("vscode");
+
+exports.run = async function () {
+  const ext = v.extensions.getExtension("sehejjain.depot-studio");
+  assert.ok(ext, "Packaged extension is discoverable");
+  if (process.env.STUDIO_INSTALLED)
+    assert.ok(ext.extensionPath.includes("extensions"), "Loads installed VSIX");
+  const api = await ext.activate();
+  const file = v.Uri.file(process.env.STUDIO_TEST_FILE);
+  const cwd = path.dirname(file.fsPath),
+    cl = process.env.STUDIO_TEST_CL;
+  const token = new v.CancellationTokenSource();
+  await api.session.connect(cwd);
+  assert.equal(api.session.info.clientName, "studio-test");
+  const categories = await api.changes.getChildren();
+  assert.deepEqual(
+    categories.map((c) => c.kind),
+    ["pending", "shelved", "submitted"],
+  );
+  const pending = await api.changes.getChildren(categories[0]);
+  assert.ok(pending.some((n) => n.value === cl));
+  assert.ok(
+    (await api.changes.getChildren(categories[1])).some((n) => n.value === cl),
+  );
+  const roots = await api.workspace.getChildren();
+  assert.ok(
+    (await api.workspace.getChildren(roots[0])).some(
+      (n) => n.label === "View0",
+    ),
+  );
+  assert.ok(
+    (
+      await api.workspace.getChildren(roots.find((n) => n.kind === "mapped"))
+    ).some((n) => n.value === "//depot/sample.txt"),
+  );
+  const page = await api.history.provideTimeline(
+    file,
+    { limit: 1 },
+    token.token,
+  );
+  assert.equal(page.items.length, 1);
+  assert.equal(page.cursor, "1");
+  const older = await api.history.provideTimeline(
+    file,
+    { limit: 1, cursor: page.cursor },
+    token.token,
+  );
+  assert.equal(older.items[0].resourceUri.scheme, "p4-revision");
+  assert.equal(
+    (await v.workspace.openTextDocument(older.items[0].resourceUri)).getText(),
+    "first line\nkeep this line\n",
+  );
+  const marked = await v.commands.executeCommand("depotStudio.annotate", file);
+  assert.equal(marked.lines, 2);
+  assert.equal(
+    (await v.workspace.openTextDocument(marked.uri)).getText(),
+    "second line\nkeep this line\n",
+  );
+  const annotation = (
+    await api.session.query(cwd, [
+      "annotate",
+      "-I",
+      "-c",
+      "-u",
+      "//depot/sample.txt#2",
+    ])
+  ).filter((r) => r.lower);
+  assert.deepEqual(
+    annotation.map((r) => r.lower),
+    ["2", "1"],
+  );
+  const folderPage = await api.history.folderTimeline(
+    [v.Uri.file(cwd)],
+    { limit: 1 },
+    token.token,
+  );
+  assert.equal(folderPage.items[0].description, "CL 2 · studio");
+  const folderNext = await api.history.folderTimeline(
+    [v.Uri.file(cwd)],
+    { limit: 1, cursor: folderPage.cursor },
+    token.token,
+  );
+  assert.equal(folderNext.items[0].description, "CL 1 · studio");
+  await v.commands.executeCommand("depotStudio.workingAnnotation", file);
+  const editor = v.window.activeTextEditor;
+  assert.equal(editor.document.uri.toString(), file.toString());
+  assert.equal(api.history.attribution.get(file.toString())[0], undefined);
+  assert.equal(api.history.attribution.get(file.toString())[1].lower, "1");
+  await editor.edit((builder) =>
+    builder.insert(new v.Position(0, 0), "unsaved line\n"),
+  );
+  assert.equal(api.history.attribution.get(file.toString())[2].lower, "1");
+  await v.commands.executeCommand("workbench.action.files.revert");
+  await v.commands.executeCommand("depotStudio.workingAnnotation", file);
+  await v.commands.executeCommand("depotStudio.diffHave", file);
+  assert.ok(
+    v.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .some(
+        (t) =>
+          t.input instanceof v.TabInputTextDiff &&
+          t.input.modified.fsPath === file.fsPath,
+      ),
+  );
+  const panel = await api.openReview(cwd, cl, "shelved");
+  assert.ok(panel.webview.html.includes("Review the shelf"));
+  assert.ok(panel.webview.html.includes("Diff working"));
+  assert.ok(panel.webview.html.includes("new.txt"));
+  panel.dispose();
+  const r = await api.reviewSides(
+    cwd,
+    cl,
+    "shelved",
+    { depotFile: "//depot/sample.txt", rev: "2", action: "edit" },
+    "studio-test",
+  );
+  assert.equal(
+    (await v.workspace.openTextDocument(r[0])).getText(),
+    "second line\nkeep this line\n",
+  );
+  assert.equal(
+    (await v.workspace.openTextDocument(r[1])).getText(),
+    "shelved line\nkeep this line\n",
+  );
+  const pair = await api.reviewSides(
+    cwd,
+    cl,
+    "shelved",
+    { depotFile: "//depot/new.txt", rev: "1", action: "add" },
+    "studio-test",
+  );
+  assert.equal((await v.workspace.openTextDocument(pair[0])).getText(), "");
+  assert.equal(
+    (await v.workspace.openTextDocument(pair[1])).getText(),
+    "added on shelf\n",
+  );
+  const working = await api.reviewSides(
+    cwd,
+    cl,
+    "shelved",
+    { depotFile: "//depot/sample.txt", rev: "2", action: "edit" },
+    "studio-test",
+    true,
+  );
+  assert.equal(
+    (await v.workspace.openTextDocument(working[1])).getText(),
+    "working line\nkeep this line\n",
+  );
+  const folder = await api.folderDiff(
+    cwd,
+    { kind: "depot", name: "//depot" },
+    { kind: "local", name: cwd },
+    token.token,
+  );
+  assert.equal(folder.changes.length, 2);
+  assert.equal(folder.skipped, 0);
+  await v.commands.executeCommand(
+    "vscode.changes",
+    "Compare folders",
+    folder.changes,
+  );
+  const local2 = path.join(path.dirname(cwd), "equal");
+  fs.mkdirSync(local2);
+  fs.copyFileSync(file.fsPath, path.join(local2, "sample.txt"));
+  fs.copyFileSync(path.join(cwd, "new.txt"), path.join(local2, "new.txt"));
+  assert.equal(
+    (
+      await api.folderDiff(
+        cwd,
+        { kind: "local", name: local2 },
+        { kind: "local", name: cwd },
+        token.token,
+      )
+    ).changes.length,
+    0,
+  );
+  await api.scm.refresh();
+  assert.equal(api.scm.control.count, 2);
+  const name = "space # %.txt";
+  const special = path.join(cwd, name);
+  fs.writeFileSync(special, "literal\n");
+  await v.commands.executeCommand("depotStudio.add", v.Uri.file(special));
+  assert.ok(
+    (await api.session.query(cwd, ["opened"])).some((r) =>
+      r.depotFile.includes("space %23 %25.txt"),
+    ),
+  );
+  const streams = await api.workspace.getChildren(
+    roots.find((n) => n.kind === "streams"),
+  );
+  assert.ok(streams.some((n) => n.value === "//product/dev"));
+  const fields = await api.workspace.getChildren(
+    streams.find((n) => n.value === "//product/dev"),
+  );
+  assert.ok(
+    fields.some((n) => n.label === "Parent" && n.value === "//product/main"),
+  );
+  const extra = path.join(cwd, "offline.txt");
+  fs.writeFileSync(extra, "offline edit\n");
+  const preview = await api.session.query(cwd, ["reconcile", "-n", extra]);
+  assert.ok(preview.some((r) => r.action === "add"));
+  await api.actions.perform(cwd, ["reconcile", extra], "Reconcile test file");
+  const form = await api.actions.perform(
+    cwd,
+    ["change", "-i"],
+    "Create test change",
+    "Change: new\nDescription:\n\tSubmit offline edit\n",
+  );
+  const newId = form.match(/Change (\d+)/)[1];
+  await api.actions.perform(
+    cwd,
+    ["reopen", "-c", newId, extra],
+    "Move into test change",
+  );
+  await api.actions.perform(cwd, ["submit", "-c", newId], "Submit test change");
+  const [submitted] = await api.session.query(cwd, ["describe", "-s", newId]);
+  assert.equal(submitted.status, "submitted");
+  assert.equal(submitted.depotFile0, "//depot/offline.txt");
+  await api.actions.perform(
+    cwd,
+    ["sync", extra + "#none"],
+    "Remove synced test revision",
+  );
+  const mapped = await api.workspace.getChildren(
+    roots.find((n) => n.kind === "mapped"),
+  );
+  assert.ok(
+    mapped.some(
+      (n) =>
+        n.value === "//depot/offline.txt" &&
+        String(n.description).includes("Not synced"),
+    ),
+  );
+  await v.commands.executeCommand("depotStudio.map");
+  for (
+    let i = 0;
+    i < 40 &&
+    !v.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .some((t) => t.label === "Stream map");
+    i++
+  )
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(
+    v.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .some((t) => t.label === "Stream map"),
+  );
+  token.dispose();
+  console.log("Depot Studio extension host checks passed.");
+};
