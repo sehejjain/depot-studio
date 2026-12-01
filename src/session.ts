@@ -118,7 +118,9 @@ export class Session {
 export function revisionUri(cwd: string, depot: string, version: string) {
   return v.Uri.from({
     scheme: "p4-revision",
-    path: "/" + path.posix.basename(depot),
+    path: version.startsWith("@=")
+      ? "/Shelved" + depot.slice(1)
+      : "/" + path.posix.basename(depot),
     query: JSON.stringify({ cwd, depot, version }),
   });
 }

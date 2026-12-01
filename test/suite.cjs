@@ -80,6 +80,10 @@ exports.run = async function () {
   const shelfTab = v.window.tabGroups.activeTabGroup.activeTab;
   const shelfDiff = shelfTab?.input;
   assert.ok(shelfDiff instanceof v.TabInputTextDiff);
+  assert.equal(
+    shelfDiff.modified.toString(),
+    shelfSample.resourceUri.toString(),
+  );
   assert.deepEqual(
     [shelfDiff.original, shelfDiff.modified].map(
       (uri) => JSON.parse(uri.query).version,
@@ -496,6 +500,27 @@ exports.run = async function () {
   await api.session.raw(cwd, ["shelve", "-d", "-c", newId]);
   await api.scm.refresh();
   assert.equal(api.scm.groups.get(newId).resourceStates.length, 0);
+  await api.session.raw(cwd, ["delete", "-c", newId, timeouts.fsPath]);
+  await api.session.raw(cwd, ["shelve", "-c", newId, timeouts.fsPath]);
+  await api.session.raw(cwd, ["revert", "-c", newId, timeouts.fsPath]);
+  await api.scm.refresh();
+  const [deletedShelf] = api.scm.groups.get(newId).resourceStates;
+  assert.equal(deletedShelf.contextValue, "p4Shelved");
+  await v.commands.executeCommand(
+    deletedShelf.command.command,
+    ...deletedShelf.command.arguments,
+  );
+  const deletionTab = v.window.tabGroups.activeTabGroup.activeTab;
+  assert.equal(
+    deletionTab.input.modified.toString(),
+    deletedShelf.resourceUri.toString(),
+  );
+  assert.equal(
+    (await v.workspace.openTextDocument(deletionTab.input.modified)).getText(),
+    "",
+  );
+  await v.window.tabGroups.close(deletionTab);
+  await api.session.raw(cwd, ["shelve", "-d", "-c", newId]);
   await api.session.raw(cwd, ["reopen", "-c", newId, extra]);
   await api.actions.perform(cwd, ["submit", "-c", newId], "Submit test change");
   const [submitted] = await api.session.query(cwd, ["describe", "-s", newId]);

@@ -2,7 +2,7 @@
   "name": "depot-studio",
   "displayName": "Depot Studio",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.5.0-preview.2",
+  "version": "0.5.0-preview.3",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",

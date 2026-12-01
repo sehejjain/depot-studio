@@ -148,9 +148,7 @@ export class Scm implements v.FileDecorationProvider {
       const list = changes.get(shelf.change);
       if (!list) continue;
       for (const file of indexed(shelf, "depotFile", fileFields)) {
-        const uri = revisionUri(cwd, file.depotFile, "@=" + shelf.change).with({
-          path: "/Shelved" + file.depotFile.slice(1),
-        });
+        const uri = revisionUri(cwd, file.depotFile, "@=" + shelf.change);
         const tooltip = "Shelved · " + file.action + " · #" + shelf.change;
         filesByUri.set(uri.toString(), new v.FileDecoration("S", tooltip));
         list.push({

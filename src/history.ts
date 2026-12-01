@@ -179,6 +179,8 @@ export class History
         signal: cancel.signal,
       });
       if (!file) throw new Error("The requested file revision is unavailable.");
+      if (uri.scheme === "p4-revision" && /delete|purge/.test(file.action))
+        return "";
       if (!/^(text|unicode|utf\d+|symlink)/.test(file.type))
         throw new Error(
           "The selected revision is a binary file. Use a binary viewer for this file type.",
@@ -190,7 +192,6 @@ export class History
           signal: cancel.signal,
         });
       }
-      if (/delete|purge/.test(file.action)) return "";
       return await this.s.raw(cwd, ["print", "-q", depot + version], {
         signal: cancel.signal,
       });
