@@ -147,12 +147,12 @@ export class Views implements v.TreeDataProvider<Item> {
       const changes = await this.s.query(cwd, args);
       const entries = changes.map((c) => {
         const n = new Item(
-          firstLine(c.desc) || "Changelist " + c.change,
+          firstLine(c.desc) || "#" + c.change,
           "change-" + p.kind,
           c.change,
           true,
           p.kind === "shelved" ? "archive" : "git-commit",
-          "CL " + c.change + " · " + c.user,
+          "#" + c.change + " · " + c.user,
         );
         n.tooltip = c.desc;
         return n;
@@ -378,7 +378,7 @@ export async function searchChanges(s: Session) {
       ...(scope ? [scope] : []),
     ]);
     const choices = rows.slice(0, limit).map((r) => ({
-      label: "CL " + r.change + "  " + firstLine(r.desc),
+      label: "#" + r.change + "  " + firstLine(r.desc),
       description: r.user + " · " + r.client,
       detail: r.desc,
       id: r.change,

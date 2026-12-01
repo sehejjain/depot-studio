@@ -405,7 +405,7 @@ export function activate(context: v.ExtensionContext) {
     if (
       id &&
       (await confirm(
-        "Link " + n.value + " to CL " + id + "?",
+        "Link " + n.value + " to #" + id + "?",
         "Updates the job fix association.",
       ))
     )

@@ -144,6 +144,7 @@ exports.run = async function () {
     token.token,
   );
   assert.equal(page.items.length, 1);
+  assert.equal(page.items[0].description, "rev 2 · studio · #2");
   assert.equal(page.cursor, "1");
   const older = await api.history.provideTimeline(
     file,
@@ -233,13 +234,13 @@ exports.run = async function () {
     { limit: 1 },
     token.token,
   );
-  assert.equal(folderPage.items[0].description, "CL 2 · studio");
+  assert.equal(folderPage.items[0].description, "#2 · studio");
   const folderNext = await api.history.folderTimeline(
     [v.Uri.file(cwd)],
     { limit: 1, cursor: folderPage.cursor },
     token.token,
   );
-  assert.equal(folderNext.items[0].description, "CL 1 · studio");
+  assert.equal(folderNext.items[0].description, "#1 · studio");
   await v.commands.executeCommand("depotStudio.workingAnnotation", file);
   const editor = v.window.activeTextEditor;
   assert.equal(editor.document.uri.toString(), file.toString());

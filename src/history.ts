@@ -141,7 +141,8 @@ export class History
             Number(r.time) * 1000,
           );
           item.id = r.depotFile + "#" + r.rev;
-          item.description = "#" + r.rev + " · " + r.user + " · CL " + r.change;
+          item.description =
+            "rev " + r.rev + " · " + r.user + " · #" + r.change;
           item.tooltip = r.desc;
           item.iconPath = new v.ThemeIcon("git-commit");
           if (!/delete|purge/.test(r.action))
@@ -226,7 +227,7 @@ export class History
       const items = shown.map(({ cwd, r }) => {
         const it = new v.TimelineItem(firstLine(r.desc), Number(r.time) * 1000);
         it.id = cwd + "@" + r.change;
-        it.description = "CL " + r.change + " · " + r.user;
+        it.description = "#" + r.change + " · " + r.user;
         it.tooltip = r.desc;
         it.iconPath = new v.ThemeIcon("git-commit");
         it.command = command(
@@ -272,8 +273,8 @@ export class History
       const rows = await this.list(cwd, depot + cursor, 101);
       if (!rows.length) throw new Error("No revisions are available.");
       const items = rows.slice(0, 100).map((r) => ({
-        label: "#" + r.rev + "  " + firstLine(r.desc),
-        description: "CL " + r.change + " · " + r.user,
+        label: "rev " + r.rev + "  " + firstLine(r.desc),
+        description: "#" + r.change + " · " + r.user,
         detail:
           new Date(Number(r.time) * 1000).toLocaleString() + " · " + r.action,
         row: r,
@@ -298,7 +299,7 @@ export class History
       "vscode.diff",
       revisionUri(cwd, r.depotFile, before),
       revisionUri(cwd, r.depotFile, after),
-      path.posix.basename(r.depotFile) + " · #" + r.rev + " · CL " + r.change,
+      path.posix.basename(r.depotFile) + " · rev " + r.rev + " · #" + r.change,
     );
   }
   async compare(uri?: v.Uri) {
@@ -479,7 +480,7 @@ export class History
         renderOptions: {
           after: {
             contentText: row
-              ? [row.subject, row.user, "CL " + row.lower]
+              ? [row.subject, row.user, "#" + row.lower]
                   .filter(Boolean)
                   .join(" · ")
               : "Working copy",
@@ -521,9 +522,7 @@ export class History
           i === 0 ||
           row?.lower !== rows[i - 1]?.lower ||
           row?.user !== rows[i - 1]?.user;
-        const label = row
-          ? "CL " + row.lower + "  " + row.user
-          : "Working copy";
+        const label = row ? "#" + row.lower + "  " + row.user : "Working copy";
         return {
           range: new v.Range(i, 0, i, 0),
           renderOptions: {
@@ -557,7 +556,7 @@ export class History
     card.isTrusted = { enabledCommands: ["depotStudio.review"] };
     card
       .appendMarkdown("**")
-      .appendText(row.subject || "Changelist " + row.lower)
+      .appendText(row.subject || "#" + row.lower)
       .appendMarkdown("**\n\n")
       .appendText(row.user + "  ·  " + row.time)
       .appendMarkdown("\n\n");
@@ -566,11 +565,7 @@ export class History
       JSON.stringify([cwd, row.lower, "submitted"]),
     );
     card.appendMarkdown(
-      "[Open changelist " +
-        row.lower +
-        "](command:depotStudio.review?" +
-        args +
-        ")",
+      "[Review #" + row.lower + "](command:depotStudio.review?" + args + ")",
     );
     return new v.Hover(card, doc.lineAt(pos.line).range);
   }

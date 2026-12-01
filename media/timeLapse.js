@@ -6,7 +6,7 @@ const newer = document.getElementById("newer");
 const change = document.getElementById("change");
 function label() {
   const rev = slider.valueAsNumber;
-  number.textContent = "#" + rev + " / " + slider.max;
+  number.textContent = "rev " + rev + " / " + slider.max;
   slider.setAttribute(
     "aria-valuetext",
     "Revision " + rev + " of " + slider.max,
@@ -41,7 +41,7 @@ window.addEventListener("message", ({ data }) => {
   slider.disabled = data.head === 1;
   change.textContent = data.subject;
   document.getElementById("metadata").textContent =
-    "CL " +
+    "#" +
     data.change +
     " · " +
     data.user +
