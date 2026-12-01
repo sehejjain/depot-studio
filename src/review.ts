@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { Session, revisionUri, firstLine } from "./session";
 import { indexed, fileFields, revisionPair, type Row } from "./p4";
 
-const escape = (s: string) =>
+export const escape = (s: string) =>
   String(s ?? "").replace(
     /[&<>"']/g,
     (c) =>
