@@ -1,0 +1,173 @@
+name: Release extension
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable tag, such as v0.5.0
+        required: true
+        type: string
+      publish:
+        description: Publish to GitHub Releases and both marketplaces
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      file: ${{ steps.package.outputs.file }}
+      digest: ${{ steps.asset.outputs.digest }}
+      existing: ${{ steps.asset.outputs.existing }}
+      commit: ${{ steps.package.outputs.commit }}
+    steps:
+      - name: Validate stable tag
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::Expected a stable vX.Y.Z tag"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Test and package the tagged source
+        id: package
+        run: |
+          node -e 'const p = require("./package.json"); const assert = require("node:assert/strict"); assert.equal("v" + p.version, process.env.TAG); assert.equal(p.publisher + "." + p.name, "sehejjain.depot-studio")'
+          npm ci
+          npm test
+          npm run package
+          file="depot-studio-${TAG#v}.vsix"
+          test -s "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Verify and reuse a previously released VSIX
+        id: asset
+        env:
+          FILE: ${{ steps.package.outputs.file }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          metadata="$RUNNER_TEMP/release.json"
+          status=$(curl -sS --retry 3 -o "$metadata" -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GH_REPO/releases/tags/$TAG")
+          case "$status" in
+            404) existing=none ;;
+            200)
+              jq -e --arg tag "$TAG" '.tag_name == $tag and (.draft == false) and (.prerelease == false)' "$metadata" > /dev/null
+              existing=release
+              if jq -e --arg file "$FILE" 'any(.assets[]; .name == $file)' "$metadata" > /dev/null; then
+                mkdir -p "$RUNNER_TEMP/original"
+                gh release download "$TAG" --pattern "$FILE" --dir "$RUNNER_TEMP/original"
+                python3 - "$FILE" "$RUNNER_TEMP/original/$FILE" <<'PY'
+          import sys
+          from zipfile import ZipFile
+          with ZipFile(sys.argv[1]) as built, ZipFile(sys.argv[2]) as original:
+              names = built.namelist()
+              if sorted(names) != sorted(original.namelist()) or len(set(names)) != len(names):
+                  sys.exit("Released VSIX contains different files from the tag build")
+              for name in names:
+                  if built.getinfo(name).file_size != original.getinfo(name).file_size or built.read(name) != original.read(name):
+                      sys.exit(f"Released VSIX differs from the tag build at {name}")
+          PY
+                cp "$RUNNER_TEMP/original/$FILE" "$FILE"
+                existing=asset
+              fi ;;
+            *) echo "::error::GitHub release lookup returned HTTP $status"; exit 1 ;;
+          esac
+          digest=$(sha256sum "$FILE" | cut -d ' ' -f 1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "existing=$existing" >> "$GITHUB_OUTPUT"
+          echo "Verified \`$FILE\` · SHA-256 \`$digest\` · existing GitHub release state: $existing" >> "$GITHUB_STEP_SUMMARY"
+      - name: Get the workflow's test harness for older tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .release-checks
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Test the selected VSIX in VS Code
+        env:
+          FILE: ${{ steps.package.outputs.file }}
+        run: bash .release-checks/.github/scripts/test-vsix-linux.sh "$FILE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vsix
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+
+  github-release:
+    needs: build
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vsix
+      - name: Release the verified package
+        env:
+          FILE: ${{ needs.build.outputs.file }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          EXISTING: ${{ needs.build.outputs.existing }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$DIGEST  $FILE" | sha256sum --check
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$COMMIT"
+          case "$EXISTING" in
+            none) gh release create "$TAG" "$FILE" --verify-tag --title "Depot Studio ${TAG#v}" --generate-notes ;;
+            release) gh release upload "$TAG" "$FILE" ;;
+            asset) echo "Keeping the verified release asset." ;;
+            *) exit 1 ;;
+          esac
+
+  marketplace:
+    needs: [build, github-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        registry: [visual-studio-marketplace, open-vsx]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fetch and verify the GitHub release asset
+        env:
+          FILE: ${{ needs.build.outputs.file }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --pattern "$FILE"
+          echo "$DIGEST  $FILE" | sha256sum --check
+      - name: Publish to Visual Studio Marketplace
+        if: matrix.registry == 'visual-studio-marketplace'
+        env:
+          FILE: ${{ needs.build.outputs.file }}
+        run: ./node_modules/.bin/vsce publish --packagePath "$FILE" --oidc --skip-duplicate
+      - name: Publish to Open VSX
+        if: matrix.registry == 'open-vsx'
+        env:
+          FILE: ${{ needs.build.outputs.file }}
+        run: ./node_modules/.bin/ovsx publish "$FILE" --trusted-publishing --skip-duplicate

@@ -68,6 +68,20 @@ npm run package
 
 Press F5 to launch an Extension Development Host. To run the integration suite, put `p4` and `p4d` on PATH, or set `P4_BIN` and `P4D_BIN` to their executable paths. Run `npm run test:integration`. The suite builds a disposable server and client, seeds submitted and shelved revisions, and exercises the extension in an isolated VS Code profile. Set `VSCODE_BIN` to use an existing VS Code executable. Set `STUDIO_VSIX` to test an installed package.
 
+## Release automation
+
+Push a stable tag of the form `vX.Y.Z` at the commit whose `package.json` version is `X.Y.Z`. The **Release extension** workflow tests the VSIX and attaches it to the GitHub release. Two independent jobs publish that same package as `sehejjain.depot-studio` to Visual Studio Marketplace and Open VSX.
+
+To check an existing tag, open **Actions → Release extension → Run workflow**, select `main`, enter the tag, and leave **publish** unchecked. To publish an existing release after setting up a registry, repeat with **publish** checked. The workflow reuses the VSIX already attached to that GitHub release. If one registry fails, fix its configuration and choose **Re-run failed jobs** on the run. [Release workflow](https://github.com/sehejjain/p4-workbench/actions/workflows/release.yml)
+
+### One-time publisher setup
+
+Both registries exchange the workflow’s GitHub identity for short-lived credentials. Use repository owner `sehejjain`, repository `p4-workbench`, and workflow filename `release.yml` in both trust policies. Leave the GitHub environment field empty. This setup requires no stored personal access tokens.
+
+1. **Visual Studio Marketplace.** Sign in to publisher management, select the existing `sehejjain` publisher, and create a **Trusted Publishing** policy with the values above. [Publisher management](https://marketplace.visualstudio.com/manage/publishers/sehejjain) · [Microsoft’s GitHub Actions setup](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#secure-automated-publishing-to-visual-studio-marketplace)
+2. **Open VSX first upload.** Sign in with the publishing account, link the corresponding Eclipse account, and review and accept the Open VSX Publisher Agreement. Download `depot-studio-0.5.0.vsix` from the v0.5.0 GitHub release. Upload that file on the Open VSX **Publish** page. The page creates the `sehejjain` namespace during upload if it is missing. [v0.5.0 release](https://github.com/sehejjain/p4-workbench/releases/tag/v0.5.0) · [Open VSX Publish](https://open-vsx.org/publish) · [Publisher Agreement instructions](https://github.com/eclipse-openvsx/openvsx/wiki/Publishing-Extensions)
+3. **Open VSX automation.** Trusted Publishing requires a published version and verified namespace ownership. If the account is listed as a contributor, claim the `sehejjain` namespace and wait for the owner role. Then open **Settings → Trusted Publishers**, choose `sehejjain.depot-studio`, and register the GitHub Actions workflow. [Claim namespace ownership](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access#how-to-claim-a-namespace) · [Trusted Publishers](https://open-vsx.org/user-settings/trusted-publishers) · [Open VSX prerequisites](https://www.eclipse.org/lists/openvsx/msg00043.html)
+
 ## Credits
 
 The Workspace Hub uses a native tree so its rows follow the workbench theme and keyboard navigation. Each client shows its name and root, following VS Code’s [Recent workspaces](https://github.com/microsoft/vscode/blob/b02eaa0ea4f0b0150b16488a3e6c291249cb646e/src/vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted.ts#L1116-L1157). Changelist search and specification drafts stay in editor tabs so you can inspect a diff and return to your place, as in VS Code’s [Search Editor](https://code.visualstudio.com/docs/editing/codebasics#_search-editor).
