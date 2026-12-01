@@ -15,11 +15,22 @@ export async function confirm(label: string, detail: string) {
     )) === "Continue"
   );
 }
+function branchNameIssue(value: string) {
+  if (
+    !value ||
+    value.startsWith("-") ||
+    /[\s\u0000-\u001f\u007f@#*,]/u.test(value) ||
+    value.includes("...")
+  )
+    return "Enter a branch mapping name without whitespace, wildcards, revision characters, commas, or a leading dash.";
+}
+
 export class Actions {
   private forms = new Map<
     string,
-    { cwd: string; type: string; identity: string; original: string }
+    { cwd: string; type: string; identity: string; original?: string }
   >();
+  private applying = new Set<string>();
   constructor(
     private s: Session,
     private changeEditor: ChangeEditor,
@@ -444,6 +455,61 @@ export class Actions {
       "Perforce · " + operation,
     );
   }
+  private async branchForm(cwd: string, name: string, existing: boolean) {
+    const issue = branchNameIssue(name);
+    if (issue) throw new Error(issue);
+    const text = await this.s.raw(cwd, ["branch", "-o", name]);
+    // branch -o returns a template for an unknown name. Only saved mappings have Update.
+    const saved = /^Update:[ \t]*\S/m.test(text);
+    if (saved !== existing)
+      throw new Error(
+        existing
+          ? "Branch mapping no longer exists: " + name
+          : "A branch mapping already uses this name: " + name,
+      );
+    return text;
+  }
+
+  async newBranch(cwd: string, source?: string) {
+    if (!cwd) return;
+    const copy =
+      source === undefined
+        ? undefined
+        : await this.branchForm(cwd, source, true);
+    let draft: { name: string; template: string } | undefined;
+    const name = await this.s.pages.input({
+      title: source ? "Duplicate branch mapping" : "New branch mapping",
+      prompt: "New branch mapping name",
+      value: source ? source + "-copy" : undefined,
+      actionLabel: "Open form",
+      validateInput: async (candidate) => {
+        try {
+          draft = {
+            name: candidate,
+            template: await this.branchForm(cwd, candidate, false),
+          };
+        } catch (e) {
+          return e instanceof Error ? e.message : String(e);
+        }
+      },
+    });
+    if (!name) return;
+    const template =
+      draft?.name === name
+        ? draft.template
+        : await this.branchForm(cwd, name, false);
+    let text = template;
+    if (copy !== undefined) {
+      const owner = /^Owner:[^\r\n]+/m.exec(template);
+      if (!owner) throw new Error("The new branch form has no Owner.");
+      text = copy
+        .replace(/^Branch:[^\r\n]*/m, () => "Branch:\t" + name)
+        .replace(/^Owner:[^\r\n]*/m, () => owner[0])
+        .replace(/^(?:Update|Access):[^\n]*\n(?:\r?\n)?/gm, "");
+    }
+    return this.openSpec("branch", name, cwd, text);
+  }
+
   async spec(type: string, id: string, cwd: string) {
     if (type === "change") return this.changeEditor.open(cwd, id);
     if (
@@ -452,7 +518,19 @@ export class Actions {
       id.startsWith("-")
     )
       throw new Error("Invalid specification.");
-    const text = await this.s.raw(cwd, [type, "-o", id]);
+    const text =
+      type === "branch"
+        ? await this.branchForm(cwd, id, true)
+        : await this.s.raw(cwd, [type, "-o", id]);
+    return this.openSpec(type, id, cwd, text, text);
+  }
+  private async openSpec(
+    type: string,
+    id: string,
+    cwd: string,
+    text: string,
+    original?: string,
+  ) {
     const doc = await v.workspace.openTextDocument({
       content: text,
       language: "plaintext",
@@ -461,12 +539,24 @@ export class Actions {
       cwd,
       type,
       identity: id,
-      original: text,
+      original,
     });
-    await v.window.showTextDocument(doc);
+    const editor = await v.window.showTextDocument(doc, { preview: false });
+    if (original === undefined && type === "branch") {
+      const view = /^View:[^\n]*\n[ \t]*/m.exec(text);
+      if (view) {
+        const start = doc.positionAt(view.index + view[0].length);
+        editor.selection = new v.Selection(
+          start,
+          doc.lineAt(start.line).range.end,
+        );
+        editor.revealRange(editor.selection);
+      }
+    }
     void v.window.showInformationMessage(
       "Edit this form, then run “P4 Workbench: Apply Edited Specification”.",
     );
+    return editor;
   }
   forget(doc: v.TextDocument) {
     this.forms.delete(doc.uri.toString());
@@ -474,42 +564,66 @@ export class Actions {
   isForm(doc?: v.TextDocument) {
     return !!doc && this.forms.has(doc.uri.toString());
   }
-  async applySpec() {
+  async applySpec(ask = confirm) {
     const doc = v.window.activeTextEditor?.document;
     const form = doc && this.forms.get(doc.uri.toString());
     if (!doc || !form)
       throw new Error("Open a Perforce specification from P4 Workbench first.");
+    const text = doc.getText();
     const key = form.type[0].toUpperCase() + form.type.slice(1);
-    const field = new RegExp("^" + key + ":\\s*(.+)$", "m");
-    if (doc.getText().match(field)?.[1]?.trim() !== form.identity)
+    const fields = [
+      ...text.matchAll(new RegExp("^" + key + ":[ \\t]*([^\\r\\n]*)", "gm")),
+    ];
+    if (fields.length !== 1 || fields[0][1].trim() !== form.identity)
       throw new Error("Keep the identity of this specification unchanged.");
-    const comparable = (text: string) => text.replace(/^Access:.*$/gm, "");
-    if (
-      comparable(
-        await this.s.raw(form.cwd, [form.type, "-o", form.identity]),
-      ) !== comparable(form.original)
-    )
-      throw new Error(
-        "The server specification changed. Reopen it before applying edits.",
-      );
-    if (
-      await confirm(
-        "Apply changes to " + form.type + " " + form.identity + "?",
-        "This updates the specification on the Perforce server.",
+    const lock = form.type + ":" + form.identity.toLowerCase();
+    if (this.applying.has(lock))
+      throw new Error("This specification already has an update in progress.");
+    this.applying.add(lock);
+    try {
+      const create = form.original === undefined;
+      const label = create
+        ? "Create branch mapping " + form.identity + "?"
+        : "Apply changes to " + form.type + " " + form.identity + "?";
+      if (
+        !(await ask(
+          label,
+          "This updates the specification on the Perforce server.",
+        ))
       )
-    ) {
+        return;
+      if (doc.isClosed || doc.getText() !== text)
+        throw new Error(
+          "The draft changed. Review the current form and apply again.",
+        );
+      if (form.original === undefined) {
+        await this.branchForm(form.cwd, form.identity, false);
+      } else {
+        const comparable = (raw: string) => raw.replace(/^Access:.*$/gm, "");
+        const latest = await this.s.raw(form.cwd, [
+          form.type,
+          "-o",
+          form.identity,
+        ]);
+        if (comparable(latest) !== comparable(form.original))
+          throw new Error(
+            "The server specification changed. Reopen it before applying edits.",
+          );
+      }
       await this.perform(
         form.cwd,
         [form.type, "-i"],
-        "Update specification",
-        doc.getText(),
+        create ? "Create branch mapping" : "Update specification",
+        text,
       );
       this.forms.delete(doc.uri.toString());
       await v.commands.executeCommand(
         "setContext",
         "p4Workbench.editingSpec",
-        false,
+        this.isForm(v.window.activeTextEditor?.document),
       );
+    } finally {
+      this.applying.delete(lock);
     }
   }
 }
