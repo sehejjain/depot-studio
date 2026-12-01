@@ -16,6 +16,7 @@ import { FileSync } from "./sync";
 import { FileHistory } from "./fileHistory";
 import { ChangeEditor } from "./changeEditor";
 import { Scm } from "./scm";
+import { WorkspaceHub } from "./workspaceHub";
 import { streamMap } from "./streams";
 import { localSpec, run, type Row } from "./p4";
 
@@ -26,6 +27,7 @@ export function activate(context: v.ExtensionContext) {
     changeEditor = new ChangeEditor(s),
     actions = new Actions(s, changeEditor),
     scm = new Scm(s),
+    workspaceHub = new WorkspaceHub(s),
     fileSync = new FileSync(s);
   const timeLapse = new TimeLapse(s, h);
   const fileHistory = new FileHistory(s, h);
@@ -67,6 +69,7 @@ export function activate(context: v.ExtensionContext) {
     h,
     s.changed,
     scm,
+    workspaceHub,
     v.window.createTreeView("depotStudio.lineOrigin", {
       treeDataProvider: {
         getTreeItem: (item: v.TreeItem) => item,
@@ -114,6 +117,7 @@ export function activate(context: v.ExtensionContext) {
     s.changed.event(() => {
       changes.clear();
       workspace.clear();
+      workspaceHub.refresh();
       h.refresh();
       void scm.refresh().catch((e) => out.appendLine(String(e)));
       void fileSync.update();
@@ -169,6 +173,11 @@ export function activate(context: v.ExtensionContext) {
     ),
   );
   reg("folders", () => compareFolders(s));
+  reg("openWorkspaceHub", async () => {
+    await v.commands.executeCommand("setContext", "depotStudio.hubOpen", true);
+    await v.commands.executeCommand("depotStudio.workspaceHub.focus");
+  });
+  reg("refreshWorkspaceHub", () => workspaceHub.refresh());
   reg("connect", async (dir?: string) => {
     const firstConnection = !context.workspaceState.get("directory");
     await s.connect(typeof dir === "string" ? dir : undefined);
@@ -471,6 +480,7 @@ export function activate(context: v.ExtensionContext) {
     timeLapse,
     changes,
     workspace,
+    workspaceHub,
     actions,
     scm,
     openReview: review.bind(null, s),

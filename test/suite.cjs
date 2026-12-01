@@ -26,6 +26,7 @@ exports.run = async function () {
   assert.deepEqual(
     sections.map((v) => v.id),
     [
+      "depotStudio.workspaceHub",
       "depotStudio.lineOrigin",
       "depotStudio.timeLapseView",
       "depotStudio.fileHistory",
@@ -560,6 +561,7 @@ exports.run = async function () {
   );
   await require("./changeEditor.cjs").testChangeEditor(api, cwd);
   await require("./annotation.cjs").testAnnotation(api, cwd);
+  await require("./workspaceHub.cjs").testWorkspaceHub(api, cwd);
   token.dispose();
   console.log("Depot Studio extension host checks passed.");
 };

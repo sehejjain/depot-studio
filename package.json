@@ -2,7 +2,7 @@
   "name": "depot-studio",
   "displayName": "Depot Studio",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.5.0-preview.3",
+  "version": "0.5.0-preview.4",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -54,6 +54,18 @@
   },
   "contributes": {
     "commands": [
+      {
+        "command": "depotStudio.openWorkspaceHub",
+        "title": "Open Workspace Hub",
+        "category": "Depot Studio",
+        "icon": "$(root-folder-opened)"
+      },
+      {
+        "command": "depotStudio.refreshWorkspaceHub",
+        "title": "Refresh Workspace Hub",
+        "category": "Depot Studio",
+        "icon": "$(refresh)"
+      },
       {
         "command": "depotStudio.connect",
         "title": "Connect or Switch Workspace…",
@@ -427,6 +439,16 @@
     "menus": {
       "view/title": [
         {
+          "command": "depotStudio.refreshWorkspaceHub",
+          "when": "view == depotStudio.workspaceHub",
+          "group": "navigation"
+        },
+        {
+          "command": "depotStudio.openWorkspaceHub",
+          "when": "view == depotStudio.workspace",
+          "group": "navigation@1"
+        },
+        {
           "command": "depotStudio.search",
           "when": "view == depotStudio.changes && depotStudio.connected",
           "group": "navigation@1"
@@ -540,6 +562,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "depotStudio.refreshWorkspaceHub",
+          "when": "false"
+        },
         {
           "command": "depotStudio.editSpec",
           "when": "false"
@@ -872,6 +898,13 @@
     "views": {
       "scm": [
         {
+          "id": "depotStudio.workspaceHub",
+          "name": "Perforce Workspace Hub",
+          "visibility": "collapsed",
+          "icon": "media/studio.svg",
+          "when": "depotStudio.connected || depotStudio.hubOpen"
+        },
+        {
           "id": "depotStudio.lineOrigin",
           "name": "Selected Line Origin",
           "when": "depotStudio.inspecting",
@@ -910,8 +943,13 @@
     "viewsWelcome": [
       {
         "view": "scm",
+        "when": "!depotStudio.connected && workspaceFolderCount == 0",
+        "contents": "[Open Workspace Hub](command:depotStudio.openWorkspaceHub)"
+      },
+      {
+        "view": "scm",
         "when": "!depotStudio.connected && workspaceFolderCount > 0",
-        "contents": "[Connect Perforce Workspace](command:depotStudio.connect)"
+        "contents": "[Connect Perforce Workspace](command:depotStudio.connect)\n[Open Workspace Hub](command:depotStudio.openWorkspaceHub)"
       }
     ],
     "configuration": {
