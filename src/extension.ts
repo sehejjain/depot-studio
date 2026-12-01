@@ -3,7 +3,13 @@ import { compareFolders, folderDiff } from "./folders";
 import { Session } from "./session";
 import { History } from "./history";
 import { Views, Item, searchChanges } from "./views";
-import { review, sides, type Mode } from "./review";
+import {
+  review,
+  sides,
+  openChangeDiff,
+  openFileDiff,
+  type Mode,
+} from "./review";
 import { Actions, confirm } from "./actions";
 import { Scm } from "./scm";
 import { streamMap } from "./streams";
@@ -122,7 +128,10 @@ export function activate(context: v.ExtensionContext) {
     ),
   );
   reg("folders", () => compareFolders(s));
-  reg("connect", (dir?: string) => s.connect(dir));
+  reg("connect", async (dir?: string) => {
+    await s.connect(typeof dir === "string" ? dir : undefined);
+    if (s.cwd) await v.commands.executeCommand("workbench.view.scm");
+  });
   reg("refresh", async () => {
     if (!s.cwd) {
       await s.connect();
@@ -146,8 +155,35 @@ export function activate(context: v.ExtensionContext) {
       await searchChanges(s);
       return;
     }
-    return review(s, cwd, String(id), mode);
+    return openChangeDiff(s, cwd, String(id), mode);
   });
+  const targetChange = (target: Item | v.SourceControlResourceGroup) =>
+    target instanceof Item
+      ? {
+          id: target.value,
+          mode:
+            target.kind === "change-shelved"
+              ? ("shelved" as const)
+              : ("submitted" as const),
+        }
+      : { id: scm.changeId(target), mode: "pending" as const };
+  reg("reviewDetails", (target: Item | v.SourceControlResourceGroup) => {
+    const { id, mode } = targetChange(target);
+    return review(s, s.cwd, id, mode);
+  });
+  reg("compareChange", (target: Item | v.SourceControlResourceGroup) => {
+    const { id, mode } = targetChange(target);
+    return openChangeDiff(s, s.cwd, id, mode);
+  });
+  reg("changeFileDiff", openFileDiff.bind(null, s));
+  reg("shelfWorking", (target: Item) => {
+    const args = target.command?.arguments;
+    if (args)
+      return openFileDiff(s, args[0], args[1], args[2], args[3], args[4], true);
+  });
+  reg("submitDefault", (control?: v.SourceControl) =>
+    scm.submitDefault(actions, control),
+  );
   reg("search", () => searchChanges(s));
   reg("map", () => streamMap(s, actions));
   reg("revisionDiff", (cwd: string, r: Row) => h.diff(cwd, r));
@@ -161,7 +197,17 @@ export function activate(context: v.ExtensionContext) {
     if (row) await h.diff(cwd, row);
   });
   reg("compare", (uri?: v.Uri) => h.compare(uri));
-  reg("diffHave", (uri?: v.Uri) => h.working("have", uri));
+  reg("diffHave", (arg?: v.Uri | v.SourceControlResourceState) => {
+    if (arg && "resourceUri" in arg && arg.command?.command === "vscode.diff")
+      return v.commands.executeCommand(
+        "vscode.diff",
+        ...(arg.command.arguments ?? []),
+      );
+    return h.working(
+      "have",
+      arg && "resourceUri" in arg ? arg.resourceUri : arg,
+    );
+  });
   reg("diffHead", (uri?: v.Uri) => h.working("head", uri));
   reg("workingAnnotation", (uri?: v.Uri) => h.toggleWorking(uri));
   reg("annotate", (uri?: v.Uri) => h.annotate(uri));
@@ -175,7 +221,7 @@ export function activate(context: v.ExtensionContext) {
   });
   reg("timelineReview", (timeline: v.TimelineItem) => {
     const args = timeline.command?.arguments;
-    if (args) return review(s, args[0], args[1].change, "submitted");
+    if (args) return openChangeDiff(s, args[0], args[1].change, "submitted");
   });
   reg("timelineAnnotate", (timeline: v.TimelineItem) => {
     if (timeline.resourceUri) return h.annotate(timeline.resourceUri);
@@ -210,7 +256,12 @@ export function activate(context: v.ExtensionContext) {
     "unshelve",
     "submit",
   ])
-    reg(id, (item?: Item) => actions.change(id, item));
+    reg(id, (target?: Item | v.SourceControlResourceGroup) =>
+      actions.change(
+        id,
+        target && id !== "newChange" ? targetChange(target).id : undefined,
+      ),
+    );
   for (const id of ["reconcile", "resolve", "syncPreview"] as const)
     reg(id, (uri?: v.Uri) =>
       actions.preview(id === "syncPreview" ? "sync" : id, uri),

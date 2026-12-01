@@ -13,18 +13,84 @@ exports.run = async function () {
   const cwd = path.dirname(file.fsPath),
     cl = process.env.STUDIO_TEST_CL;
   const token = new v.CancellationTokenSource();
-  await api.session.connect(cwd);
+  await v.commands.executeCommand("depotStudio.connect", cwd);
   assert.equal(api.session.info.clientName, "studio-test");
+  const sections = ext.packageJSON.contributes.views.scm;
+  assert.deepEqual(
+    sections.map((v) => v.id),
+    ["depotStudio.changes", "depotStudio.workspace"],
+  );
   const categories = await api.changes.getChildren();
   assert.deepEqual(
     categories.map((c) => c.kind),
-    ["pending", "shelved", "submitted"],
+    ["shelved", "submitted"],
   );
-  const pending = await api.changes.getChildren(categories[0]);
-  assert.ok(pending.some((n) => n.value === cl));
+  const shelf = (await api.changes.getChildren(categories[0])).find(
+    (n) => n.value === cl,
+  );
+  assert.ok(shelf);
+  assert.equal(shelf.command, undefined);
+  assert.equal(shelf.collapsibleState, v.TreeItemCollapsibleState.Collapsed);
+  const shelfFiles = await api.changes.getChildren(shelf);
+  const entry = shelfFiles.find((n) => n.value === "//depot/sample.txt");
+  assert.ok(entry);
+  await v.commands.executeCommand(
+    entry.command.command,
+    ...entry.command.arguments,
+  );
+  const tabs = () => v.window.tabGroups.all.flatMap((g) => g.tabs);
   assert.ok(
-    (await api.changes.getChildren(categories[1])).some((n) => n.value === cl),
+    tabs().some(
+      (t) =>
+        t.input instanceof v.TabInputTextDiff &&
+        t.input.modified.scheme === "p4-revision",
+    ),
   );
+  assert.ok(!tabs().some((t) => t.input instanceof v.TabInputWebview));
+  await v.commands.executeCommand("depotStudio.shelfWorking", entry);
+  assert.ok(
+    tabs().some(
+      (t) =>
+        t.input instanceof v.TabInputTextDiff &&
+        t.input.modified.fsPath === file.fsPath,
+    ),
+  );
+  await v.commands.executeCommand("depotStudio.compareChange", shelf);
+  assert.ok(!tabs().some((t) => t.input instanceof v.TabInputWebview));
+  await api.scm.refresh();
+  const group = api.scm.groups.get(cl),
+    def = api.scm.groups.get("default");
+  assert.equal(def.resourceStates.length, 0);
+  assert.match(group.label, /Review the shelf/);
+  assert.equal(api.scm.changeId(group), cl);
+  assert.equal(group.resourceStates.length, 2);
+  const control = api.scm.control;
+  assert.equal(control.inputBox.visible, true);
+  assert.equal(control.acceptInputCommand.command, "depotStudio.submitDefault");
+  const draft = "Default change description";
+  control.inputBox.value = draft;
+  await api.scm.submitDefault(
+    {
+      change: async (action, id, message) => {
+        assert.deepEqual([action, id, message], ["submit", "default", draft]);
+        return undefined;
+      },
+    },
+    control,
+  );
+  assert.equal(control.inputBox.value, draft, "cancel keeps the SCM draft");
+  await api.scm.submitDefault({ change: async () => true }, control);
+  assert.equal(
+    control.inputBox.value,
+    "",
+    "successful submit clears the SCM draft",
+  );
+  const detailsPanel = await v.commands.executeCommand(
+    "depotStudio.reviewDetails",
+    group,
+  );
+  assert.ok(detailsPanel.webview.html.includes("Review the shelf"));
+  detailsPanel.dispose();
   const roots = await api.workspace.getChildren();
   assert.ok(
     (await api.workspace.getChildren(roots[0])).some(
