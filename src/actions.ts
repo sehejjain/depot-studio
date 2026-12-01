@@ -465,7 +465,7 @@ export class Actions {
     });
     await v.window.showTextDocument(doc);
     void v.window.showInformationMessage(
-      "Edit this form, then run “Depot Studio: Apply Edited Specification”.",
+      "Edit this form, then run “P4 Workbench: Apply Edited Specification”.",
     );
   }
   forget(doc: v.TextDocument) {
@@ -478,7 +478,7 @@ export class Actions {
     const doc = v.window.activeTextEditor?.document;
     const form = doc && this.forms.get(doc.uri.toString());
     if (!doc || !form)
-      throw new Error("Open a Perforce specification from Depot Studio first.");
+      throw new Error("Open a Perforce specification from P4 Workbench first.");
     const key = form.type[0].toUpperCase() + form.type.slice(1);
     const field = new RegExp("^" + key + ":\\s*(.+)$", "m");
     if (doc.getText().match(field)?.[1]?.trim() !== form.identity)
@@ -507,7 +507,7 @@ export class Actions {
       this.forms.delete(doc.uri.toString());
       await v.commands.executeCommand(
         "setContext",
-        "depotStudio.editingSpec",
+        "p4Workbench.editingSpec",
         false,
       );
     }

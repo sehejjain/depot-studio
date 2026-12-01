@@ -21,4 +21,4 @@ jobs:
       - run: npm test
       - run: npm run package
       - name: Test the installed VSIX
-        run: bash .github/scripts/test-vsix-linux.sh depot-studio-*.vsix
+        run: bash .github/scripts/test-vsix-linux.sh p4-workbench-*.vsix

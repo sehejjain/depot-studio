@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export STUDIO_VSIX
-STUDIO_VSIX=$(realpath "${1:?Pass the VSIX to install}")
+export P4_WORKBENCH_VSIX
+P4_WORKBENCH_VSIX=$(realpath "${1:?Pass the VSIX to install}")
 tools_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/depot-tools.XXXXXXXX")
 perforce=https://package.perforce.com/apt/ubuntu/pool/release/p/perforce
 (

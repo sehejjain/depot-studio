@@ -21,7 +21,7 @@ exports.checkFileHistory = async function (api, file) {
     latest.description,
     "Extend timeouts for bulk requests · teammate · edit",
   );
-  assert.equal(latest.command.command, "depotStudio.revisionDiff");
+  assert.equal(latest.command.command, "p4Workbench.revisionDiff");
   assert.ok(latest.tooltip.includes(descriptions.second));
   const detail = await view.details(latest);
   try {
@@ -102,7 +102,7 @@ exports.checkFileHistory = async function (api, file) {
     unblock();
     await slow;
     const first = await view.getChildren();
-    assert.equal(first.at(-1).command.command, "depotStudio.moreFileHistory");
+    assert.equal(first.at(-1).command.command, "p4Workbench.moreFileHistory");
     await Promise.all([view.more(), view.more()]);
     const all = await view.getChildren();
     assert.deepEqual(pages, [depot, depot + "#3"]);

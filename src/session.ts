@@ -18,7 +18,7 @@ export class Session {
   }
   get exe() {
     return (
-      v.workspace.getConfiguration("depotStudio").get<string>("executable") ||
+      v.workspace.getConfiguration("p4Workbench").get<string>("executable") ||
       "p4"
     );
   }
@@ -146,6 +146,6 @@ export function command(
   title: string,
   ...args: unknown[]
 ): v.Command {
-  return { command: "depotStudio." + id, title, arguments: args };
+  return { command: "p4Workbench." + id, title, arguments: args };
 }
 export const firstLine = (s: string) => (s ?? "").trim().split(/\r?\n/)[0];

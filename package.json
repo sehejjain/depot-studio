@@ -1,8 +1,8 @@
 {
-  "name": "depot-studio",
-  "displayName": "Depot Studio",
+  "name": "p4-workbench",
+  "displayName": "P4 Workbench",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -56,919 +56,919 @@
   "contributes": {
     "commands": [
       {
-        "command": "depotStudio.openWorkspaceHub",
+        "command": "p4Workbench.openWorkspaceHub",
         "title": "Open Workspace Hub",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(root-folder-opened)"
       },
       {
-        "command": "depotStudio.refreshWorkspaceHub",
+        "command": "p4Workbench.refreshWorkspaceHub",
         "title": "Refresh Workspace Hub",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(refresh)"
       },
       {
-        "command": "depotStudio.connect",
+        "command": "p4Workbench.connect",
         "title": "Connect or Switch Workspace…",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(plug)"
       },
       {
-        "command": "depotStudio.refresh",
+        "command": "p4Workbench.refresh",
         "title": "Refresh",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(refresh)"
       },
       {
-        "command": "depotStudio.search",
+        "command": "p4Workbench.search",
         "title": "Find Changelists…",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(search)"
       },
       {
-        "command": "depotStudio.map",
+        "command": "p4Workbench.map",
         "title": "Open Stream Map",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(type-hierarchy)"
       },
       {
-        "command": "depotStudio.settings",
-        "title": "Open Depot Studio Settings",
-        "category": "Depot Studio",
+        "command": "p4Workbench.settings",
+        "title": "Open P4 Workbench Settings",
+        "category": "P4 Workbench",
         "icon": "$(settings-gear)"
       },
       {
-        "command": "depotStudio.folders",
+        "command": "p4Workbench.folders",
         "title": "Compare Folders…",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(diff-multiple)"
       },
       {
-        "command": "depotStudio.history",
+        "command": "p4Workbench.history",
         "title": "Show Perforce File History",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(history)"
       },
       {
-        "command": "depotStudio.compare",
+        "command": "p4Workbench.compare",
         "title": "Compare Two Revisions…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.diffHave",
+        "command": "p4Workbench.diffHave",
         "title": "Compare Working File with Synced Revision",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.diffHead",
+        "command": "p4Workbench.diffHead",
         "title": "Compare Working File with Head",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.annotate",
+        "command": "p4Workbench.annotate",
         "title": "Annotate Synced Revision",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(person)"
       },
       {
-        "command": "depotStudio.timeLapse",
+        "command": "p4Workbench.timeLapse",
         "title": "Open Perforce Time-Lapse",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(history)"
       },
       {
-        "command": "depotStudio.previous",
+        "command": "p4Workbench.previous",
         "title": "Annotate Previous Revision",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(arrow-left)"
       },
       {
-        "command": "depotStudio.next",
+        "command": "p4Workbench.next",
         "title": "Annotate Next Revision",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(arrow-right)"
       },
       {
-        "command": "depotStudio.origin",
+        "command": "p4Workbench.origin",
         "title": "Review Selected Line’s Origin",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(git-commit)"
       },
       {
-        "command": "depotStudio.copyDepot",
+        "command": "p4Workbench.copyDepot",
         "title": "Copy Depot Path and Revision",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.timelineReview",
+        "command": "p4Workbench.timelineReview",
         "title": "Review Changelist",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.timelineAnnotate",
+        "command": "p4Workbench.timelineAnnotate",
         "title": "Annotate Revision",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(person)"
       },
       {
-        "command": "depotStudio.timelineCopy",
+        "command": "p4Workbench.timelineCopy",
         "title": "Copy Changelist Number",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.edit",
+        "command": "p4Workbench.edit",
         "title": "Check Out for Edit",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.add",
+        "command": "p4Workbench.add",
         "title": "Mark for Add",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.delete",
+        "command": "p4Workbench.delete",
         "title": "Mark for Delete…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.revert",
+        "command": "p4Workbench.revert",
         "title": "Revert File…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.rename",
+        "command": "p4Workbench.rename",
         "title": "Rename Opened File…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.lock",
+        "command": "p4Workbench.lock",
         "title": "Lock Opened File",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.unlock",
+        "command": "p4Workbench.unlock",
         "title": "Unlock Opened File",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.reopen",
+        "command": "p4Workbench.reopen",
         "title": "Move File to Changelist…",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(arrow-swap)"
       },
       {
-        "command": "depotStudio.sync",
+        "command": "p4Workbench.sync",
         "title": "Get Latest Revision",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.syncRevision",
+        "command": "p4Workbench.syncRevision",
         "title": "Get Specific Revision…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.fileInfo",
+        "command": "p4Workbench.fileInfo",
         "title": "Inspect File Status and Locks",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.newChange",
+        "command": "p4Workbench.newChange",
         "title": "New Changelist",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(add)"
       },
       {
-        "command": "depotStudio.editChange",
+        "command": "p4Workbench.editChange",
         "title": "Edit Changelist Specification",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(edit)"
       },
       {
-        "command": "depotStudio.deleteChange",
+        "command": "p4Workbench.deleteChange",
         "title": "Delete Empty Changelist…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.shelve",
+        "command": "p4Workbench.shelve",
         "title": "Shelve Changelist…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.replaceShelf",
+        "command": "p4Workbench.replaceShelf",
         "title": "Replace Shelved Files…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.deleteShelf",
+        "command": "p4Workbench.deleteShelf",
         "title": "Delete Shelved Files…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.unshelve",
+        "command": "p4Workbench.unshelve",
         "title": "Unshelve into Changelist…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.submit",
+        "command": "p4Workbench.submit",
         "title": "Submit Changelist…",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "depotStudio.reconcile",
+        "command": "p4Workbench.reconcile",
         "title": "Preview Reconcile Offline Work…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.resolve",
+        "command": "p4Workbench.resolve",
         "title": "Preview Resolve…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.syncPreview",
+        "command": "p4Workbench.syncPreview",
         "title": "Preview Incoming Revisions…",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "depotStudio.editSpec",
+        "command": "p4Workbench.editSpec",
         "title": "Edit Specification…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.applySpec",
+        "command": "p4Workbench.applySpec",
         "title": "Apply Edited Specification…",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(check)"
       },
       {
-        "command": "depotStudio.terminal",
+        "command": "p4Workbench.terminal",
         "title": "Open Perforce Workspace Terminal",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.log",
+        "command": "p4Workbench.log",
         "title": "Show Perforce Output",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.integrations",
+        "command": "p4Workbench.integrations",
         "title": "Show File Integration History",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.syncDepot",
+        "command": "p4Workbench.syncDepot",
         "title": "Sync Depot File…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.depotHistory",
+        "command": "p4Workbench.depotHistory",
         "title": "Show Depot File History…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.revertUnchanged",
+        "command": "p4Workbench.revertUnchanged",
         "title": "Revert Unchanged Files…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.jobLink",
+        "command": "p4Workbench.jobLink",
         "title": "Link Job to Changelist…",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.openedBy",
+        "command": "p4Workbench.openedBy",
         "title": "Show Who Has This File Open",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.workingAnnotation",
-        "category": "Depot Studio",
+        "command": "p4Workbench.workingAnnotation",
+        "category": "P4 Workbench",
         "title": "P4 Annotate: Toggle File Annotations",
         "icon": "$(person)"
       },
       {
-        "command": "depotStudio.visualTool",
-        "category": "Depot Studio",
+        "command": "p4Workbench.visualTool",
+        "category": "P4 Workbench",
         "title": "Open in P4V…"
       },
       {
-        "command": "depotStudio.submitDefault",
-        "category": "Depot Studio",
+        "command": "p4Workbench.submitDefault",
+        "category": "P4 Workbench",
         "title": "Submit Default Changelist…",
         "icon": "$(check)"
       },
       {
-        "command": "depotStudio.reviewDetails",
-        "category": "Depot Studio",
+        "command": "p4Workbench.reviewDetails",
+        "category": "P4 Workbench",
         "title": "Open Changelist Details",
         "icon": "$(info)"
       },
       {
-        "command": "depotStudio.compareChange",
-        "category": "Depot Studio",
+        "command": "p4Workbench.compareChange",
+        "category": "P4 Workbench",
         "title": "Open Changelist Diff",
         "icon": "$(diff-multiple)"
       },
       {
-        "command": "depotStudio.shelfWorking",
-        "category": "Depot Studio",
+        "command": "p4Workbench.shelfWorking",
+        "category": "P4 Workbench",
         "title": "Compare Shelf with Working File",
         "icon": "$(compare-changes)"
       },
       {
-        "command": "depotStudio.openWorking",
-        "category": "Depot Studio",
+        "command": "p4Workbench.openWorking",
+        "category": "P4 Workbench",
         "title": "Open Working File",
         "icon": "$(go-to-file)"
       },
       {
-        "command": "depotStudio.p4Annotate",
-        "category": "Depot Studio",
+        "command": "p4Workbench.p4Annotate",
+        "category": "P4 Workbench",
         "title": "P4 Annotate: Toggle Current Line",
         "icon": "$(person)"
       },
       {
-        "command": "depotStudio.annotateOutput",
-        "category": "Depot Studio",
+        "command": "p4Workbench.annotateOutput",
+        "category": "P4 Workbench",
         "title": "P4 Annotate: Show Command Output",
         "icon": "$(output)"
       },
       {
-        "command": "depotStudio.filterOwners",
+        "command": "p4Workbench.filterOwners",
         "title": "Filter Workspaces and Branch Mappings by Owner…",
         "icon": "$(filter)",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.fileTimeline",
+        "command": "p4Workbench.fileTimeline",
         "title": "Open Perforce File Timeline",
         "icon": "$(history)",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.closeTimeLapse",
+        "command": "p4Workbench.closeTimeLapse",
         "title": "Close Time-Lapse",
         "icon": "$(close)",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.nextOriginBlock",
+        "command": "p4Workbench.nextOriginBlock",
         "title": "Next Block from Selected Changelist",
         "icon": "$(arrow-down)",
-        "category": "Depot Studio"
+        "category": "P4 Workbench"
       },
       {
-        "command": "depotStudio.applyChangeSpec",
+        "command": "p4Workbench.applyChangeSpec",
         "title": "Apply Changelist Specification",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "depotStudio.refreshChangeSpec",
+        "command": "p4Workbench.refreshChangeSpec",
         "title": "Reload Changelist from Server",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(refresh)"
       },
       {
-        "command": "depotStudio.fileHistoryDetails",
+        "command": "p4Workbench.fileHistoryDetails",
         "title": "Open Changelist Details",
-        "category": "Depot Studio",
+        "category": "P4 Workbench",
         "icon": "$(info)"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "depotStudio.refreshWorkspaceHub",
-          "when": "view == depotStudio.workspaceHub",
+          "command": "p4Workbench.refreshWorkspaceHub",
+          "when": "view == p4Workbench.workspaceHub",
           "group": "navigation"
         },
         {
-          "command": "depotStudio.openWorkspaceHub",
-          "when": "view == depotStudio.workspace",
+          "command": "p4Workbench.openWorkspaceHub",
+          "when": "view == p4Workbench.workspace",
           "group": "navigation@1"
         },
         {
-          "command": "depotStudio.search",
-          "when": "view == depotStudio.changes && depotStudio.connected",
+          "command": "p4Workbench.search",
+          "when": "view == p4Workbench.changes && p4Workbench.connected",
           "group": "navigation@1"
         },
         {
-          "command": "depotStudio.refresh",
-          "when": "view == depotStudio.changes && depotStudio.connected",
+          "command": "p4Workbench.refresh",
+          "when": "view == p4Workbench.changes && p4Workbench.connected",
           "group": "navigation@2"
         },
         {
-          "command": "depotStudio.connect",
-          "when": "view == depotStudio.workspace",
+          "command": "p4Workbench.connect",
+          "when": "view == p4Workbench.workspace",
           "group": "navigation@0"
         },
         {
-          "command": "depotStudio.map",
-          "when": "view == depotStudio.workspace",
+          "command": "p4Workbench.map",
+          "when": "view == p4Workbench.workspace",
           "group": "navigation@1"
         },
         {
-          "command": "depotStudio.refresh",
-          "when": "view == depotStudio.workspace",
+          "command": "p4Workbench.refresh",
+          "when": "view == p4Workbench.workspace",
           "group": "navigation@2"
         },
         {
-          "command": "depotStudio.closeTimeLapse",
-          "when": "view == depotStudio.timeLapseView",
+          "command": "p4Workbench.closeTimeLapse",
+          "when": "view == p4Workbench.timeLapseView",
           "group": "navigation"
         },
         {
-          "command": "depotStudio.nextOriginBlock",
-          "when": "view == depotStudio.lineOrigin",
+          "command": "p4Workbench.nextOriginBlock",
+          "when": "view == p4Workbench.lineOrigin",
           "group": "navigation"
         }
       ],
       "view/item/context": [
         {
-          "command": "depotStudio.unshelve",
+          "command": "p4Workbench.unshelve",
           "when": "viewItem == change-shelved",
           "group": "2_shelf"
         },
         {
-          "command": "depotStudio.replaceShelf",
+          "command": "p4Workbench.replaceShelf",
           "when": "viewItem == change-shelved",
           "group": "2_shelf"
         },
         {
-          "command": "depotStudio.deleteShelf",
+          "command": "p4Workbench.deleteShelf",
           "when": "viewItem == change-shelved",
           "group": "2_shelf"
         },
         {
-          "command": "depotStudio.syncDepot",
+          "command": "p4Workbench.syncDepot",
           "when": "viewItem == depotFile",
           "group": "1_file"
         },
         {
-          "command": "depotStudio.depotHistory",
+          "command": "p4Workbench.depotHistory",
           "when": "viewItem == depotFile",
           "group": "1_file"
         },
         {
-          "command": "depotStudio.editSpec",
-          "when": "view == depotStudio.workspace && viewItem =~ /^(client|label|job|branch|stream)$/"
+          "command": "p4Workbench.editSpec",
+          "when": "view == p4Workbench.workspace && viewItem =~ /^(client|label|job|branch|stream)$/"
         },
         {
-          "command": "depotStudio.jobLink",
+          "command": "p4Workbench.jobLink",
           "when": "viewItem == job"
         },
         {
-          "command": "depotStudio.compareChange",
-          "when": "view == depotStudio.changes && viewItem =~ /^change-(submitted|shelved)$/",
+          "command": "p4Workbench.compareChange",
+          "when": "view == p4Workbench.changes && viewItem =~ /^change-(submitted|shelved)$/",
           "group": "inline@1"
         },
         {
-          "command": "depotStudio.reviewDetails",
-          "when": "view == depotStudio.changes && viewItem =~ /^change-(submitted|shelved)$/",
+          "command": "p4Workbench.reviewDetails",
+          "when": "view == p4Workbench.changes && viewItem =~ /^change-(submitted|shelved)$/",
           "group": "2_details"
         },
         {
-          "command": "depotStudio.shelfWorking",
-          "when": "view == depotStudio.changes && viewItem == file-shelved",
+          "command": "p4Workbench.shelfWorking",
+          "when": "view == p4Workbench.changes && viewItem == file-shelved",
           "group": "1_diff"
         },
         {
-          "command": "depotStudio.filterOwners",
-          "when": "view == depotStudio.workspace && viewItem =~ /^(clients|branches)$/",
+          "command": "p4Workbench.filterOwners",
+          "when": "view == p4Workbench.workspace && viewItem =~ /^(clients|branches)$/",
           "group": "inline"
         },
         {
-          "command": "depotStudio.fileHistoryDetails",
-          "when": "view == depotStudio.fileHistory && viewItem == fileHistoryRevision",
+          "command": "p4Workbench.fileHistoryDetails",
+          "when": "view == p4Workbench.fileHistory && viewItem == fileHistoryRevision",
           "group": "inline"
         }
       ],
       "timeline/item/context": [
         {
-          "command": "depotStudio.timelineReview",
+          "command": "p4Workbench.timelineReview",
           "when": "timelineItem =~ /^depot(Revision|Deletion)$/",
           "group": "perforce"
         },
         {
-          "command": "depotStudio.timelineAnnotate",
+          "command": "p4Workbench.timelineAnnotate",
           "when": "timelineItem == depotRevision",
           "group": "inline@1"
         },
         {
-          "command": "depotStudio.timelineCopy",
+          "command": "p4Workbench.timelineCopy",
           "when": "timelineItem =~ /^depot(Revision|Deletion)$/",
           "group": "perforce"
         }
       ],
       "commandPalette": [
         {
-          "command": "depotStudio.refreshWorkspaceHub",
+          "command": "p4Workbench.refreshWorkspaceHub",
           "when": "false"
         },
         {
-          "command": "depotStudio.editSpec",
+          "command": "p4Workbench.editSpec",
           "when": "false"
         },
         {
-          "command": "depotStudio.depotHistory",
+          "command": "p4Workbench.depotHistory",
           "when": "false"
         },
         {
-          "command": "depotStudio.syncDepot",
+          "command": "p4Workbench.syncDepot",
           "when": "false"
         },
         {
-          "command": "depotStudio.jobLink",
+          "command": "p4Workbench.jobLink",
           "when": "false"
         },
         {
-          "command": "depotStudio.timelineReview",
+          "command": "p4Workbench.timelineReview",
           "when": "false"
         },
         {
-          "command": "depotStudio.timelineAnnotate",
+          "command": "p4Workbench.timelineAnnotate",
           "when": "false"
         },
         {
-          "command": "depotStudio.timelineCopy",
+          "command": "p4Workbench.timelineCopy",
           "when": "false"
         },
         {
-          "command": "depotStudio.previous",
+          "command": "p4Workbench.previous",
           "when": "resourceScheme == p4-revision"
         },
         {
-          "command": "depotStudio.next",
+          "command": "p4Workbench.next",
           "when": "resourceScheme == p4-revision"
         },
         {
-          "command": "depotStudio.applySpec",
-          "when": "depotStudio.editingSpec"
+          "command": "p4Workbench.applySpec",
+          "when": "p4Workbench.editingSpec"
         },
         {
-          "command": "depotStudio.submitDefault",
+          "command": "p4Workbench.submitDefault",
           "when": "false"
         },
         {
-          "command": "depotStudio.reviewDetails",
+          "command": "p4Workbench.reviewDetails",
           "when": "false"
         },
         {
-          "command": "depotStudio.compareChange",
+          "command": "p4Workbench.compareChange",
           "when": "false"
         },
         {
-          "command": "depotStudio.shelfWorking",
+          "command": "p4Workbench.shelfWorking",
           "when": "false"
         },
         {
-          "command": "depotStudio.openWorking",
+          "command": "p4Workbench.openWorking",
           "when": "false"
         },
         {
-          "command": "depotStudio.closeTimeLapse",
-          "when": "depotStudio.timeLapseOpen"
+          "command": "p4Workbench.closeTimeLapse",
+          "when": "p4Workbench.timeLapseOpen"
         },
         {
-          "command": "depotStudio.applyChangeSpec",
-          "when": "resourceLangId == depot-changespec"
+          "command": "p4Workbench.applyChangeSpec",
+          "when": "resourceLangId == p4-changespec"
         },
         {
-          "command": "depotStudio.refreshChangeSpec",
-          "when": "resourceLangId == depot-changespec"
+          "command": "p4Workbench.refreshChangeSpec",
+          "when": "resourceLangId == p4-changespec"
         },
         {
-          "command": "depotStudio.fileHistoryDetails",
+          "command": "p4Workbench.fileHistoryDetails",
           "when": "false"
         }
       ],
       "editor/title": [
         {
-          "command": "depotStudio.previous",
+          "command": "p4Workbench.previous",
           "when": "resourceScheme == p4-revision",
           "group": "navigation@0"
         },
         {
-          "command": "depotStudio.next",
+          "command": "p4Workbench.next",
           "when": "resourceScheme == p4-revision",
           "group": "navigation@1"
         },
         {
-          "command": "depotStudio.origin",
+          "command": "p4Workbench.origin",
           "when": "resourceScheme == p4-revision",
           "group": "navigation@2"
         },
         {
-          "command": "depotStudio.applySpec",
-          "when": "depotStudio.editingSpec",
+          "command": "p4Workbench.applySpec",
+          "when": "p4Workbench.editingSpec",
           "group": "navigation"
         },
         {
-          "command": "depotStudio.workingAnnotation",
-          "when": "depotStudio.connected && resourceScheme == file && resourceLangId != depot-changespec",
+          "command": "p4Workbench.workingAnnotation",
+          "when": "p4Workbench.connected && resourceScheme == file && resourceLangId != p4-changespec",
           "group": "navigation@8"
         },
         {
-          "command": "depotStudio.history",
-          "when": "depotStudio.connected && resourceScheme =~ /^(file|p4-revision|p4-annotate)$/ && resourceLangId != depot-changespec",
+          "command": "p4Workbench.history",
+          "when": "p4Workbench.connected && resourceScheme =~ /^(file|p4-revision|p4-annotate)$/ && resourceLangId != p4-changespec",
           "group": "navigation@9"
         },
         {
-          "command": "depotStudio.timeLapse",
-          "when": "depotStudio.connected && resourceScheme =~ /^(file|p4-revision)$/ && resourceLangId != depot-changespec",
+          "command": "p4Workbench.timeLapse",
+          "when": "p4Workbench.connected && resourceScheme =~ /^(file|p4-revision)$/ && resourceLangId != p4-changespec",
           "group": "1_perforce"
         },
         {
-          "command": "depotStudio.applyChangeSpec",
-          "when": "resourceLangId == depot-changespec",
+          "command": "p4Workbench.applyChangeSpec",
+          "when": "resourceLangId == p4-changespec",
           "group": "navigation"
         },
         {
-          "command": "depotStudio.refreshChangeSpec",
-          "when": "resourceLangId == depot-changespec",
+          "command": "p4Workbench.refreshChangeSpec",
+          "when": "resourceLangId == p4-changespec",
           "group": "1_perforce"
         }
       ],
       "editor/context": [
         {
-          "submenu": "depotStudio.fileMenu",
+          "submenu": "p4Workbench.fileMenu",
           "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "navigation@99"
         }
       ],
       "explorer/context": [
         {
-          "submenu": "depotStudio.fileMenu",
+          "submenu": "p4Workbench.fileMenu",
           "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "navigation@99"
         }
       ],
       "scm/resourceState/context": [
         {
-          "command": "depotStudio.shelfWorking",
-          "when": "scmProvider == depotStudio && scmResourceState == p4Shelved && !listMultiSelection",
+          "command": "p4Workbench.shelfWorking",
+          "when": "scmProvider == p4Workbench && scmResourceState == p4Shelved && !listMultiSelection",
           "group": "1_diff"
         },
         {
-          "command": "depotStudio.diffHave",
-          "when": "scmProvider == depotStudio && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection"
+          "command": "p4Workbench.diffHave",
+          "when": "scmProvider == p4Workbench && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection"
         },
         {
-          "command": "depotStudio.reopen",
-          "when": "scmProvider == depotStudio && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection",
+          "command": "p4Workbench.reopen",
+          "when": "scmProvider == p4Workbench && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection",
           "group": "inline@2"
         },
         {
-          "command": "depotStudio.revert",
-          "when": "scmProvider == depotStudio && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection"
+          "command": "p4Workbench.revert",
+          "when": "scmProvider == p4Workbench && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection"
         },
         {
-          "command": "depotStudio.openWorking",
-          "when": "scmProvider == depotStudio && scmResourceState == p4Opened && !listMultiSelection",
+          "command": "p4Workbench.openWorking",
+          "when": "scmProvider == p4Workbench && scmResourceState == p4Opened && !listMultiSelection",
           "group": "inline@1"
         },
         {
-          "command": "depotStudio.workingAnnotation",
-          "when": "scmProvider == depotStudio && scmResourceState == p4Opened && !listMultiSelection",
+          "command": "p4Workbench.workingAnnotation",
+          "when": "scmProvider == p4Workbench && scmResourceState == p4Opened && !listMultiSelection",
           "group": "1_inspect"
         },
         {
-          "command": "depotStudio.history",
-          "when": "scmProvider == depotStudio && !listMultiSelection",
+          "command": "p4Workbench.history",
+          "when": "scmProvider == p4Workbench && !listMultiSelection",
           "group": "1_inspect"
         }
       ],
-      "depotStudio.fileMenu": [
+      "p4Workbench.fileMenu": [
         {
-          "command": "depotStudio.fileTimeline",
+          "command": "p4Workbench.fileTimeline",
           "group": "1_history@0"
         },
         {
-          "command": "depotStudio.history",
+          "command": "p4Workbench.history",
           "group": "1_history@0"
         },
         {
-          "command": "depotStudio.workingAnnotation",
+          "command": "p4Workbench.workingAnnotation",
           "group": "1_history@1"
         },
         {
-          "command": "depotStudio.annotate",
+          "command": "p4Workbench.annotate",
           "group": "1_history@1"
         },
         {
-          "command": "depotStudio.timeLapse",
+          "command": "p4Workbench.timeLapse",
           "group": "1_history@2"
         },
         {
-          "command": "depotStudio.diffHave",
+          "command": "p4Workbench.diffHave",
           "group": "1_history@3"
         },
         {
-          "command": "depotStudio.diffHead",
+          "command": "p4Workbench.diffHead",
           "group": "1_history@4"
         },
         {
-          "command": "depotStudio.compare",
+          "command": "p4Workbench.compare",
           "group": "1_history@5"
         },
         {
-          "command": "depotStudio.copyDepot",
+          "command": "p4Workbench.copyDepot",
           "group": "1_history@6"
         },
         {
-          "command": "depotStudio.edit",
+          "command": "p4Workbench.edit",
           "group": "2_workspace@0"
         },
         {
-          "command": "depotStudio.add",
+          "command": "p4Workbench.add",
           "group": "2_workspace@1"
         },
         {
-          "command": "depotStudio.reopen",
+          "command": "p4Workbench.reopen",
           "group": "2_workspace@2"
         },
         {
-          "command": "depotStudio.sync",
+          "command": "p4Workbench.sync",
           "group": "2_workspace@3"
         },
         {
-          "command": "depotStudio.rename",
+          "command": "p4Workbench.rename",
           "group": "2_workspace@4"
         },
         {
-          "command": "depotStudio.delete",
+          "command": "p4Workbench.delete",
           "group": "2_workspace@5"
         },
         {
-          "command": "depotStudio.revert",
+          "command": "p4Workbench.revert",
           "group": "2_workspace@6"
         },
         {
-          "command": "depotStudio.fileInfo",
+          "command": "p4Workbench.fileInfo",
           "group": "3_info@0"
         },
         {
-          "command": "depotStudio.openedBy",
+          "command": "p4Workbench.openedBy",
           "group": "3_info@1"
         },
         {
-          "command": "depotStudio.integrations",
+          "command": "p4Workbench.integrations",
           "group": "3_info@2"
         },
         {
-          "command": "depotStudio.p4Annotate",
+          "command": "p4Workbench.p4Annotate",
           "group": "1_history@0"
         },
         {
-          "command": "depotStudio.annotateOutput",
+          "command": "p4Workbench.annotateOutput",
           "group": "1_history@2"
         },
         {
-          "command": "depotStudio.syncPreview",
+          "command": "p4Workbench.syncPreview",
           "group": "2_workspace@0"
         }
       ],
       "scm/title": [
         {
-          "command": "depotStudio.refresh",
-          "when": "scmProvider == depotStudio",
+          "command": "p4Workbench.refresh",
+          "when": "scmProvider == p4Workbench",
           "group": "1_perforce@0"
         },
         {
-          "command": "depotStudio.newChange",
-          "when": "scmProvider == depotStudio",
+          "command": "p4Workbench.newChange",
+          "when": "scmProvider == p4Workbench",
           "group": "navigation@1"
         },
         {
-          "command": "depotStudio.submitDefault",
-          "when": "scmProvider == depotStudio && depotStudio.hasDefaultFiles",
+          "command": "p4Workbench.submitDefault",
+          "when": "scmProvider == p4Workbench && p4Workbench.hasDefaultFiles",
           "group": "navigation@0"
         },
         {
-          "command": "depotStudio.reconcile",
-          "when": "scmProvider == depotStudio",
+          "command": "p4Workbench.reconcile",
+          "when": "scmProvider == p4Workbench",
           "group": "1_perforce@3"
         },
         {
-          "command": "depotStudio.syncPreview",
-          "when": "scmProvider == depotStudio",
+          "command": "p4Workbench.syncPreview",
+          "when": "scmProvider == p4Workbench",
           "group": "navigation@2"
         }
       ],
       "scm/resourceGroup/context": [
         {
-          "command": "depotStudio.compareChange",
-          "when": "scmProvider == depotStudio && !listMultiSelection",
+          "command": "p4Workbench.compareChange",
+          "when": "scmProvider == p4Workbench && !listMultiSelection",
           "group": "inline@2"
         },
         {
-          "command": "depotStudio.submit",
-          "when": "scmProvider == depotStudio && !listMultiSelection",
+          "command": "p4Workbench.submit",
+          "when": "scmProvider == p4Workbench && !listMultiSelection",
           "group": "2_change@1"
         },
         {
-          "command": "depotStudio.shelve",
-          "when": "scmProvider == depotStudio && !listMultiSelection && scmResourceGroup != cl-default",
+          "command": "p4Workbench.shelve",
+          "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceGroup != cl-default",
           "group": "2_change@2"
         },
         {
-          "command": "depotStudio.editChange",
-          "when": "scmProvider == depotStudio && !listMultiSelection && scmResourceGroup != cl-default",
+          "command": "p4Workbench.editChange",
+          "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceGroup != cl-default",
           "group": "inline@1"
         },
         {
-          "command": "depotStudio.deleteChange",
-          "when": "scmProvider == depotStudio && !listMultiSelection && scmResourceGroup != cl-default",
+          "command": "p4Workbench.deleteChange",
+          "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceGroup != cl-default",
           "group": "2_change@4"
         },
         {
-          "command": "depotStudio.reviewDetails",
-          "when": "scmProvider == depotStudio && !listMultiSelection",
+          "command": "p4Workbench.reviewDetails",
+          "when": "scmProvider == p4Workbench && !listMultiSelection",
           "group": "3_details"
         }
       ]
     },
     "submenus": [
       {
-        "id": "depotStudio.fileMenu",
-        "label": "Depot Studio"
+        "id": "p4Workbench.fileMenu",
+        "label": "P4 Workbench"
       }
     ],
     "views": {
       "scm": [
         {
-          "id": "depotStudio.workspaceHub",
+          "id": "p4Workbench.workspaceHub",
           "name": "Perforce Workspace Hub",
           "visibility": "collapsed",
-          "icon": "media/studio.svg",
-          "when": "depotStudio.connected || depotStudio.hubOpen"
+          "icon": "media/workbench.svg",
+          "when": "p4Workbench.connected || p4Workbench.hubOpen"
         },
         {
-          "id": "depotStudio.lineOrigin",
+          "id": "p4Workbench.lineOrigin",
           "name": "Selected Line Origin",
-          "when": "depotStudio.inspecting",
+          "when": "p4Workbench.inspecting",
           "visibility": "visible"
         },
         {
-          "id": "depotStudio.timeLapseView",
+          "id": "p4Workbench.timeLapseView",
           "name": "Perforce Time-Lapse",
           "type": "webview",
-          "when": "depotStudio.timeLapseOpen",
+          "when": "p4Workbench.timeLapseOpen",
           "visibility": "visible"
         },
         {
-          "id": "depotStudio.fileHistory",
+          "id": "p4Workbench.fileHistory",
           "name": "Perforce History",
-          "when": "depotStudio.connected",
+          "when": "p4Workbench.connected",
           "visibility": "visible",
-          "icon": "media/studio.svg"
+          "icon": "media/workbench.svg"
         },
         {
-          "id": "depotStudio.changes",
+          "id": "p4Workbench.changes",
           "name": "Perforce Changelists",
           "visibility": "collapsed",
-          "icon": "media/studio.svg",
-          "when": "depotStudio.connected"
+          "icon": "media/workbench.svg",
+          "when": "p4Workbench.connected"
         },
         {
-          "id": "depotStudio.workspace",
+          "id": "p4Workbench.workspace",
           "name": "Perforce Workspace",
-          "when": "depotStudio.connected",
+          "when": "p4Workbench.connected",
           "visibility": "collapsed",
-          "icon": "media/studio.svg"
+          "icon": "media/workbench.svg"
         }
       ]
     },
     "viewsWelcome": [
       {
         "view": "scm",
-        "when": "!depotStudio.connected && workspaceFolderCount == 0",
-        "contents": "[Open Workspace Hub](command:depotStudio.openWorkspaceHub)"
+        "when": "!p4Workbench.connected && workspaceFolderCount == 0",
+        "contents": "[Open Workspace Hub](command:p4Workbench.openWorkspaceHub)"
       },
       {
         "view": "scm",
-        "when": "!depotStudio.connected && workspaceFolderCount > 0",
-        "contents": "[Connect Perforce Workspace](command:depotStudio.connect)\n[Open Workspace Hub](command:depotStudio.openWorkspaceHub)"
+        "when": "!p4Workbench.connected && workspaceFolderCount > 0",
+        "contents": "[Connect Perforce Workspace](command:p4Workbench.connect)\n[Open Workspace Hub](command:p4Workbench.openWorkspaceHub)"
       }
     ],
     "configuration": {
-      "title": "Depot Studio",
+      "title": "P4 Workbench",
       "properties": {
-        "depotStudio.executable": {
+        "p4Workbench.executable": {
           "type": "string",
           "default": "p4",
           "scope": "machine",
           "description": "Path to the Perforce command-line executable on the extension host."
         },
-        "depotStudio.codeReviewUrl": {
+        "p4Workbench.codeReviewUrl": {
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
           "description": "Base URL for your P4 Code Review server, used when copying a changelist URL."
         },
-        "depotStudio.visualExecutable": {
+        "p4Workbench.visualExecutable": {
           "type": "string",
           "default": "p4vc",
           "scope": "machine",
@@ -978,7 +978,7 @@
     },
     "languages": [
       {
-        "id": "depot-changespec",
+        "id": "p4-changespec",
         "aliases": [
           "Perforce Changelist"
         ],
@@ -989,13 +989,13 @@
     ],
     "grammars": [
       {
-        "language": "depot-changespec",
-        "scopeName": "source.depot-changespec",
+        "language": "p4-changespec",
+        "scopeName": "source.p4-changespec",
         "path": "./media/changespec.tmLanguage.json"
       }
     ],
     "configurationDefaults": {
-      "[depot-changespec]": {
+      "[p4-changespec]": {
         "editor.insertSpaces": false,
         "editor.wordWrap": "on",
         "editor.quickSuggestions": false

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing stable tag, such as v0.5.0
+        description: Existing stable tag, such as v0.5.1
         required: true
         type: string
       publish:
@@ -47,11 +47,11 @@ jobs:
       - name: Test and package the tagged source
         id: package
         run: |
-          node -e 'const p = require("./package.json"); const assert = require("node:assert/strict"); assert.equal("v" + p.version, process.env.TAG); assert.equal(p.publisher + "." + p.name, "sehejjain.depot-studio")'
+          node -e 'const p = require("./package.json"); const assert = require("node:assert/strict"); assert.equal("v" + p.version, process.env.TAG); assert.equal(p.publisher + "." + p.name, "sehejjain.p4-workbench")'
           npm ci
           npm test
           npm run package
-          file="depot-studio-${TAG#v}.vsix"
+          file="p4-workbench-${TAG#v}.vsix"
           test -s "$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -128,7 +128,7 @@ jobs:
           echo "$DIGEST  $FILE" | sha256sum --check
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$COMMIT"
           case "$EXISTING" in
-            none) gh release create "$TAG" "$FILE" --verify-tag --title "Depot Studio ${TAG#v}" --generate-notes ;;
+            none) gh release create "$TAG" "$FILE" --verify-tag --title "P4 Workbench ${TAG#v}" --generate-notes ;;
             release) gh release upload "$TAG" "$FILE" ;;
             asset) echo "Keeping the verified release asset." ;;
             *) exit 1 ;;

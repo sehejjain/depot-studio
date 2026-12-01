@@ -148,7 +148,7 @@ export async function review(
   const name = id === "default" ? "Default changelist" : "#" + id;
   const resources = v.Uri.joinPath(s.state.extensionUri, "media");
   const panel = v.window.createWebviewPanel(
-    "depotStudio.review",
+    "p4Workbench.review",
     name,
     v.ViewColumn.Active,
     { enableScripts: true, localResourceRoots: [resources] },
@@ -214,7 +214,7 @@ export async function review(
   const jobs = indexed(d, "job", ["job", "jobstat"]);
   const copyUrl = Boolean(
     v.workspace
-      .getConfiguration("depotStudio", v.Uri.file(cwd))
+      .getConfiguration("p4Workbench", v.Uri.file(cwd))
       .get<string>("codeReviewUrl"),
   );
   const button = (action: string, label: string) =>
@@ -226,7 +226,7 @@ export async function review(
     panel.webview.cspSource +
     ';"><link rel="stylesheet" href="' +
     css +
-    '"></head><body><main><header><div class="mast"><span class="mark" aria-hidden="true">◈</span> Depot Studio <span class="slash">/</span> Change review</div><div class="identity"><span class="cl">' +
+    '"></head><body><main><header><div class="mast"><span class="mark" aria-hidden="true">◈</span> P4 Workbench <span class="slash">/</span> Change review</div><div class="identity"><span class="cl">' +
     escape(name) +
     '</span><span class="state">' +
     mode +
@@ -278,7 +278,7 @@ export async function review(
       if (m?.action === "url" && copyUrl) {
         const base = new URL(
           v.workspace
-            .getConfiguration("depotStudio", v.Uri.file(cwd))
+            .getConfiguration("p4Workbench", v.Uri.file(cwd))
             .get<string>("codeReviewUrl")!,
         );
         if (!["https:", "http:"].includes(base.protocol))

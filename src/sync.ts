@@ -6,7 +6,7 @@ import { syncLabel } from "./fileStatus";
 
 export class FileSync {
   readonly item = v.window.createStatusBarItem(
-    "depotStudio.fileSync",
+    "p4Workbench.fileSync",
     v.StatusBarAlignment.Left,
     29,
   );

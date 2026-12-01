@@ -23,9 +23,9 @@ exports.testChangeEditor = async function (api, cwd) {
   const opened = path.join(cwd, "default-draft.txt");
   fs.writeFileSync(opened, "Keep this file in the default changelist.\n");
   await session.raw(cwd, ["add", opened]);
-  const editor = await v.commands.executeCommand("depotStudio.newChange");
+  const editor = await v.commands.executeCommand("p4Workbench.newChange");
   const doc = editor.document;
-  assert.equal(doc.languageId, "depot-changespec");
+  assert.equal(doc.languageId, "p4-changespec");
   const ranges = await v.commands.executeCommand(
     "vscode.executeFoldingRangeProvider",
     doc.uri,
@@ -51,7 +51,7 @@ exports.testChangeEditor = async function (api, cwd) {
     doc.uri,
   );
   assert.ok(
-    lenses.some((l) => l.command?.command === "depotStudio.applyChangeSpec"),
+    lenses.some((l) => l.command?.command === "p4Workbench.applyChangeSpec"),
   );
   await assert.rejects(
     changeEditor.apply(doc.uri),

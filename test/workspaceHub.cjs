@@ -40,11 +40,11 @@ exports.testWorkspaceHub = async function (api, cwd) {
   ]);
   await addClient("hub-other-host", project, ["Host: other-host.invalid"]);
   assert.ok(
-    (await v.commands.getCommands()).includes("depotStudio.openWorkspaceHub"),
+    (await v.commands.getCommands()).includes("p4Workbench.openWorkspaceHub"),
   );
   const clients = await workspaceHub.getChildren();
   const client = (name) => clients.find((c) => c.label === name);
-  assert.ok(client("studio-test"));
+  assert.ok(client("workbench-test"));
   assert.equal(client("peer-workspace"), undefined);
   async function destinations(name) {
     const node = client(name);

@@ -78,7 +78,7 @@ export class FileHistory
     private readonly session: Session,
     private readonly history: History,
   ) {
-    this.view = v.window.createTreeView("depotStudio.fileHistory", {
+    this.view = v.window.createTreeView("p4Workbench.fileHistory", {
       treeDataProvider: this,
     });
     const connection = () =>
@@ -137,7 +137,7 @@ export class FileHistory
       throw new Error("Select a workspace file to open its history.");
     if (!(await this.session.directory())) return;
     if (target) this.select(target);
-    await v.commands.executeCommand("depotStudio.fileHistory.focus");
+    await v.commands.executeCommand("p4Workbench.fileHistory.focus");
     await this.getChildren();
   }
 

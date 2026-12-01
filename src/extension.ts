@@ -21,7 +21,7 @@ import { streamMap } from "./streams";
 import { localSpec, run, type Row } from "./p4";
 
 export function activate(context: v.ExtensionContext) {
-  const out = v.window.createOutputChannel("Depot Studio");
+  const out = v.window.createOutputChannel("P4 Workbench");
   const s = new Session(context, out),
     h = new History(s),
     changeEditor = new ChangeEditor(s),
@@ -34,11 +34,11 @@ export function activate(context: v.ExtensionContext) {
   const changes = new Views(s, "changes"),
     workspace = new Views(s, "workspace");
   const status = v.window.createStatusBarItem(v.StatusBarAlignment.Left, 30);
-  status.command = "depotStudio.connect";
+  status.command = "p4Workbench.connect";
   const reg = (id: string, fn: (...args: any[]) => any) => {
     context.subscriptions.push(
       v.commands.registerCommand(
-        "depotStudio." + id,
+        "p4Workbench." + id,
         async (...args: any[]) => {
           try {
             return await fn(...args);
@@ -54,7 +54,7 @@ export function activate(context: v.ExtensionContext) {
     ["workspace", workspace],
   ] as const) {
     context.subscriptions.push(
-      v.window.createTreeView("depotStudio." + id, {
+      v.window.createTreeView("p4Workbench." + id, {
         treeDataProvider: view,
         showCollapseAll: true,
       }),
@@ -70,7 +70,7 @@ export function activate(context: v.ExtensionContext) {
     s.changed,
     scm,
     workspaceHub,
-    v.window.createTreeView("depotStudio.lineOrigin", {
+    v.window.createTreeView("p4Workbench.lineOrigin", {
       treeDataProvider: {
         getTreeItem: (item: v.TreeItem) => item,
         getChildren: () => h.originItems(),
@@ -86,7 +86,7 @@ export function activate(context: v.ExtensionContext) {
     v.window.registerFileDecorationProvider(scm),
     status,
     v.window.registerWebviewViewProvider(
-      "depotStudio.timeLapseView",
+      "p4Workbench.timeLapseView",
       timeLapse,
     ),
     v.workspace.registerTextDocumentContentProvider("p4-revision", h),
@@ -95,7 +95,7 @@ export function activate(context: v.ExtensionContext) {
   if (v.workspace.registerTimelineProvider)
     context.subscriptions.push(
       v.workspace.registerTimelineProvider(
-        "depotStudio",
+        "p4Workbench",
         "Perforce",
         ["file", "p4-revision", "p4-annotate"],
         h,
@@ -103,7 +103,7 @@ export function activate(context: v.ExtensionContext) {
     );
   if (v.workspace.registerWorkspaceTimelineProvider)
     context.subscriptions.push(
-      v.workspace.registerWorkspaceTimelineProvider("depotStudio", "Perforce", {
+      v.workspace.registerWorkspaceTimelineProvider("p4Workbench", "Perforce", {
         onDidChangeWorkspaceTimeline: s.changed.event,
         provideWorkspaceTimeline: (options, token) =>
           h.folderTimeline(
@@ -135,7 +135,7 @@ export function activate(context: v.ExtensionContext) {
       status.show();
       void v.commands.executeCommand(
         "setContext",
-        "depotStudio.connected",
+        "p4Workbench.connected",
         !!s.cwd,
       );
     }),
@@ -161,7 +161,7 @@ export function activate(context: v.ExtensionContext) {
       (e) =>
         void v.commands.executeCommand(
           "setContext",
-          "depotStudio.editingSpec",
+          "p4Workbench.editingSpec",
           actions.isForm(e?.document),
         ),
     ),
@@ -169,13 +169,13 @@ export function activate(context: v.ExtensionContext) {
   reg("settings", () =>
     v.commands.executeCommand(
       "workbench.action.openSettings",
-      "@ext:sehejjain.depot-studio",
+      "@ext:sehejjain.p4-workbench",
     ),
   );
   reg("folders", () => compareFolders(s));
   reg("openWorkspaceHub", async () => {
-    await v.commands.executeCommand("setContext", "depotStudio.hubOpen", true);
-    await v.commands.executeCommand("depotStudio.workspaceHub.focus");
+    await v.commands.executeCommand("setContext", "p4Workbench.hubOpen", true);
+    await v.commands.executeCommand("p4Workbench.workspaceHub.focus");
   });
   reg("refreshWorkspaceHub", () => workspaceHub.refresh());
   reg("connect", async (dir?: string) => {
@@ -184,7 +184,7 @@ export function activate(context: v.ExtensionContext) {
     if (!s.cwd) return;
     await v.commands.executeCommand("workbench.view.scm");
     if (firstConnection)
-      await v.commands.executeCommand("depotStudio.fileHistory.focus", {
+      await v.commands.executeCommand("p4Workbench.fileHistory.focus", {
         preserveFocus: true,
       });
   });
@@ -386,7 +386,7 @@ export function activate(context: v.ExtensionContext) {
     if (tool.verb === "client") args.push(s.info.clientName);
     await run(
       v.workspace
-        .getConfiguration("depotStudio")
+        .getConfiguration("p4Workbench")
         .get<string>("visualExecutable") || "p4vc",
       s.validate(dir),
       args,

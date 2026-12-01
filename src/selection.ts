@@ -130,7 +130,7 @@ export class SelectionPages implements v.Disposable {
   ): Promise<T | undefined> {
     const media = v.Uri.joinPath(this.extensionUri, "media");
     const panel = v.window.createWebviewPanel(
-      "depotStudio.selection",
+      "p4Workbench.selection",
       page.title,
       v.ViewColumn.Active,
       {
@@ -142,7 +142,7 @@ export class SelectionPages implements v.Disposable {
     const web = panel.webview;
     const resource = (name: string) =>
       web.asWebviewUri(v.Uri.joinPath(media, name));
-    panel.iconPath = v.Uri.joinPath(media, "studio.svg");
+    panel.iconPath = v.Uri.joinPath(media, "workbench.svg");
     return new Promise((resolve) => {
       let submitting = false;
       panel.onDidDispose(() => {
@@ -174,7 +174,7 @@ export class SelectionPages implements v.Disposable {
         }
       });
       web.html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${web.cspSource}; script-src ${web.cspSource};"><title>Depot Studio</title>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${web.cspSource}; script-src ${web.cspSource};"><title>P4 Workbench</title>
         <link rel="stylesheet" href="${resource("selection.css")}"></head><body><main>
         <h1 id="title"></h1><form id="form" aria-labelledby="title"><div id="fields"></div>
         <p id="error" role="alert"></p><footer><button id="apply" type="submit" hidden></button>

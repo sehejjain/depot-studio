@@ -1,5 +1,5 @@
 {
-  "scopeName": "source.depot-changespec",
+  "scopeName": "source.p4-changespec",
   "patterns": [
     { "name": "comment.line.number-sign", "match": "^#.*$" },
     { "name": "entity.name.tag", "match": "^[A-Za-z][A-Za-z0-9_-]*(?=:)" },

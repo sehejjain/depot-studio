@@ -75,7 +75,7 @@ export class Scm implements v.FileDecorationProvider {
       this.groups.clear();
       this.identity = cwd + "|" + info.clientName;
       this.control = v.scm.createSourceControl(
-        "depotStudio",
+        "p4Workbench",
         "Perforce · " + info.clientName,
         v.Uri.file(info.clientRoot),
       );
@@ -241,7 +241,7 @@ export class Scm implements v.FileDecorationProvider {
     this.control.inputBox.visible = hasDefault || !!this.control.inputBox.value;
     await v.commands.executeCommand(
       "setContext",
-      "depotStudio.hasDefaultFiles",
+      "p4Workbench.hasDefaultFiles",
       hasDefault,
     );
   }
