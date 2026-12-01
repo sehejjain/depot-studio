@@ -1,0 +1,62 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  localSpec,
+  indexed,
+  revisionPair,
+  changeForm,
+} = require("../src/p4.ts");
+
+test("escapes literal Perforce filename wildcards once", () => {
+  assert.equal(localSpec("folder/10%@#*.txt"), "folder/10%25%40%23%2A.txt");
+  assert.equal(localSpec("x/a...b"), "x/a%2E%2E%2Eb");
+});
+test("decodes indexed fields in numeric order", () => {
+  assert.deepEqual(
+    indexed({ rev0: "2", rev1: "1", change0: "12" }, "rev", ["rev", "change"]),
+    [
+      { rev: "2", change: "12" },
+      { rev: "1", change: "" },
+    ],
+  );
+});
+test("submitted and shelf diffs use the correct bases", () => {
+  assert.deepEqual(revisionPair({ rev: "3", action: "edit" }, false, "9"), {
+    before: "#2",
+    after: "#3",
+  });
+  assert.deepEqual(revisionPair({ rev: "3", action: "edit" }, true, "9"), {
+    before: "#3",
+    after: "@=9",
+  });
+  assert.deepEqual(revisionPair({ rev: "1", action: "move/add" }, true, "9"), {
+    before: "",
+    after: "@=9",
+  });
+  assert.deepEqual(
+    revisionPair({ rev: "3", action: "move/delete" }, false, "9"),
+    { before: "#2", after: "" },
+  );
+});
+test("creates an empty changelist without moving opened default files", () => {
+  const spec =
+    "Change: new\n\nDescription:\n\t<enter description here>\n\nJobs:\n\tJOB-42\n\nFiles:\n\t//depot/file# edit\n";
+  const result = changeForm(spec, "Fix $&\nDetails:", true);
+  assert.match(result, /Description:\n\tFix \$&\n\tDetails:/);
+  assert.match(result, /\nJobs:\n\tJOB-42/);
+  assert.doesNotMatch(result, /depot\/file|enter description/);
+});
+
+const { lineMap } = require("../src/lineMap.ts");
+test("line annotations follow insertions, replacements, deletions and unsaved edits", () => {
+  assert.deepEqual(
+    Array.from(
+      lineMap(["A", "B", "C", "D"], ["x", "A", "new", "C", "D", "end"]),
+    ),
+    [undefined, 0, undefined, 2, 3, undefined],
+  );
+  assert.deepEqual(Array.from(lineMap(["a", "b", "a"], ["a", "a"])), [0, 2]);
+  const old = Array.from({ length: 1200 }, (_, i) => String(i));
+  const changed = ["start", ...old.slice(2, 1198), "end"];
+  assert.equal(lineMap(old, changed)[1], 2);
+});

@@ -1,0 +1,104 @@
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+
+function fixture() {
+  const base = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "depot-studio-test-")),
+  );
+  const root = path.join(base, "workspace");
+  const server = path.join(base, "server");
+  fs.mkdirSync(root);
+  fs.mkdirSync(server);
+  const exe = process.env.P4_BIN || "p4";
+  const daemon = process.env.P4D_BIN || "p4d";
+  const quote = (value) => '"' + value.replaceAll('"', '\\"') + '"';
+  const env = {
+    ...process.env,
+    P4PORT:
+      "rsh:" +
+      quote(daemon) +
+      " -i -r " +
+      quote(server) +
+      " -J off -L " +
+      quote(path.join(base, "server.log")),
+    P4CLIENT: "studio-test",
+    P4USER: "studio",
+    P4TICKETS: path.join(base, "tickets"),
+    P4TRUST: path.join(base, "trust"),
+    P4CONFIG: ".studio-test-config",
+    P4ENVIRO: path.join(base, "p4env"),
+  };
+  delete env.P4PASSWD;
+  const p4 = (args, input) =>
+    execFileSync(exe, args, {
+      cwd: root,
+      env,
+      input,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  p4(["info"]);
+  // This disposable server communicates only over the child process's stdin and stdout.
+  for (const setting of ["security=0", "dm.user.noautocreate=0"]) {
+    execFileSync(daemon, ["-r", server, "-cset " + setting], {
+      env,
+      cwd: server,
+      stdio: "pipe",
+    });
+  }
+  p4(
+    ["client", "-i"],
+    "Client: studio-test\nOwner: studio\nRoot: " +
+      root +
+      "\nView:\n\t//depot/... //studio-test/...\n",
+  );
+  const file = path.join(root, "sample.txt");
+  const added = path.join(root, "new.txt");
+  fs.writeFileSync(file, "first line\nkeep this line\n");
+  p4(["add", file]);
+  p4(["submit", "-d", "Add the first revision"]);
+  p4(["edit", file]);
+  fs.writeFileSync(file, "second line\nkeep this line\n");
+  p4(["submit", "-d", "Update the first line"]);
+  const cl = p4(
+    ["change", "-i"],
+    "Change: new\nDescription:\n\tReview the shelf\n",
+  ).match(/Change (\d+)/)[1];
+  p4(["edit", "-c", cl, file]);
+  fs.writeFileSync(file, "shelved line\nkeep this line\n");
+  fs.writeFileSync(added, "added on shelf\n");
+  p4(["add", "-c", cl, added]);
+  p4(["shelve", "-c", cl]);
+  fs.writeFileSync(file, "working line\nkeep this line\n");
+  p4(
+    ["depot", "-i"],
+    "Depot: product\nOwner: studio\nType: stream\nMap: product/...\nStreamDepth: //product/1\n",
+  );
+  for (const [name, type, parent] of [
+    ["main", "mainline", "none"],
+    ["dev", "development", "//product/main"],
+  ]) {
+    const template = p4([
+      "stream",
+      "-o",
+      "-t",
+      type,
+      ...(parent === "none" ? [] : ["-P", parent]),
+      "//product/" + name,
+    ]);
+    p4(["stream", "-i"], template);
+  }
+  return {
+    root,
+    base,
+    env,
+    exe,
+    p4,
+    file,
+    cl,
+    dispose: () => fs.rmSync(base, { recursive: true }),
+  };
+}
+module.exports = { fixture };

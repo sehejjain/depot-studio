@@ -1,0 +1,347 @@
+import * as v from "vscode";
+import { compareFolders, folderDiff } from "./folders";
+import { Session } from "./session";
+import { History } from "./history";
+import { Views, Item, searchChanges } from "./views";
+import { review, sides, type Mode } from "./review";
+import { Actions, confirm } from "./actions";
+import { Scm } from "./scm";
+import { streamMap } from "./streams";
+import { localSpec, run, type Row } from "./p4";
+
+export function activate(context: v.ExtensionContext) {
+  const out = v.window.createOutputChannel("Depot Studio");
+  const s = new Session(context, out),
+    h = new History(s),
+    actions = new Actions(s),
+    scm = new Scm(s);
+  const changes = new Views(s, "changes"),
+    workspace = new Views(s, "workspace");
+  const status = v.window.createStatusBarItem(v.StatusBarAlignment.Left, 30);
+  status.command = "depotStudio.connect";
+  const reg = (id: string, fn: (...args: any[]) => any) => {
+    context.subscriptions.push(
+      v.commands.registerCommand(
+        "depotStudio." + id,
+        async (...args: any[]) => {
+          try {
+            return await fn(...args);
+          } catch (e) {
+            s.report(e);
+          }
+        },
+      ),
+    );
+  };
+  for (const [id, view] of [
+    ["changes", changes],
+    ["workspace", workspace],
+  ] as const) {
+    context.subscriptions.push(
+      v.window.createTreeView("depotStudio." + id, {
+        treeDataProvider: view,
+        showCollapseAll: true,
+      }),
+      view.event,
+    );
+  }
+  context.subscriptions.push(
+    out,
+    h,
+    s.changed,
+    scm,
+    status,
+    v.workspace.registerTextDocumentContentProvider("p4-revision", h),
+  );
+  if (v.workspace.registerTimelineProvider)
+    context.subscriptions.push(
+      v.workspace.registerTimelineProvider(
+        "depotStudio",
+        "Perforce",
+        "file",
+        h,
+      ),
+    );
+  if (v.workspace.registerWorkspaceTimelineProvider)
+    context.subscriptions.push(
+      v.workspace.registerWorkspaceTimelineProvider("depotStudio", "Perforce", {
+        onDidChangeWorkspaceTimeline: s.changed.event,
+        provideWorkspaceTimeline: (options, token) =>
+          h.folderTimeline(
+            (v.workspace.workspaceFolders ?? []).map((f) => f.uri),
+            options,
+            token,
+          ),
+      }),
+    );
+  context.subscriptions.push(
+    s.changed.event(() => {
+      changes.clear();
+      workspace.clear();
+      h.refresh();
+      void scm.refresh().catch((e) => out.appendLine(String(e)));
+      status.text = "$(repo) " + s.info.clientName;
+      status.tooltip = [
+        s.info.userName,
+        s.info.clientStream,
+        s.info.serverAddress,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      status.show();
+      void v.commands.executeCommand(
+        "setContext",
+        "depotStudio.connected",
+        !!s.cwd,
+      );
+    }),
+    v.window.onDidChangeVisibleTextEditors((editors) =>
+      editors.forEach((e) => h.paint(e)),
+    ),
+    v.workspace.onDidChangeTextDocument((e) => {
+      for (const editor of v.window.visibleTextEditors)
+        if (editor.document === e.document) h.paint(editor);
+    }),
+    v.workspace.onDidCloseTextDocument((doc) => {
+      h.forget(doc);
+      actions.forget(doc);
+    }),
+    v.window.onDidChangeActiveTextEditor(
+      (e) =>
+        void v.commands.executeCommand(
+          "setContext",
+          "depotStudio.editingSpec",
+          actions.isForm(e?.document),
+        ),
+    ),
+  );
+  reg("settings", () =>
+    v.commands.executeCommand(
+      "workbench.action.openSettings",
+      "@ext:sehejjain.depot-studio",
+    ),
+  );
+  reg("folders", () => compareFolders(s));
+  reg("connect", (dir?: string) => s.connect(dir));
+  reg("refresh", async () => {
+    if (!s.cwd) {
+      await s.connect();
+      return;
+    }
+    await s.connect(s.cwd);
+  });
+  reg("more", (view: string, key: string) =>
+    (view === "workspace" ? workspace : changes).more(key),
+  );
+  reg("detail", async (key: string, value: string) => {
+    await v.window.showTextDocument(
+      await v.workspace.openTextDocument({
+        content: key + "\n\n" + value,
+        language: "plaintext",
+      }),
+    );
+  });
+  reg("review", async (cwd?: string, id?: string, mode?: Mode) => {
+    if (!cwd || !id) {
+      await searchChanges(s);
+      return;
+    }
+    return review(s, cwd, String(id), mode);
+  });
+  reg("search", () => searchChanges(s));
+  reg("map", () => streamMap(s, actions));
+  reg("revisionDiff", (cwd: string, r: Row) => h.diff(cwd, r));
+  reg("history", async (uri?: v.Uri) => {
+    const { cwd, depot } = await h.file(uri);
+    const row = await h.pick(
+      cwd,
+      depot,
+      "File history · select a revision to compare",
+    );
+    if (row) await h.diff(cwd, row);
+  });
+  reg("compare", (uri?: v.Uri) => h.compare(uri));
+  reg("diffHave", (uri?: v.Uri) => h.working("have", uri));
+  reg("diffHead", (uri?: v.Uri) => h.working("head", uri));
+  reg("workingAnnotation", (uri?: v.Uri) => h.toggleWorking(uri));
+  reg("annotate", (uri?: v.Uri) => h.annotate(uri));
+  reg("timeLapse", (uri?: v.Uri) => h.annotate(uri, true));
+  reg("previous", () => h.annotate(undefined, false, -1));
+  reg("next", () => h.annotate(undefined, false, 1));
+  reg("origin", () => h.origin());
+  reg("copyDepot", async (uri?: v.Uri) => {
+    const { depot, rev } = await h.file(uri);
+    await v.env.clipboard.writeText(depot + (rev ? "#" + rev : ""));
+  });
+  reg("timelineReview", (timeline: v.TimelineItem) => {
+    const args = timeline.command?.arguments;
+    if (args) return review(s, args[0], args[1].change, "submitted");
+  });
+  reg("timelineAnnotate", (timeline: v.TimelineItem) => {
+    if (timeline.resourceUri) return h.annotate(timeline.resourceUri);
+  });
+  reg("timelineCopy", (timeline: v.TimelineItem) => {
+    const args = timeline.command?.arguments;
+    if (args) return v.env.clipboard.writeText(String(args[1].change));
+  });
+  for (const id of [
+    "edit",
+    "add",
+    "delete",
+    "revert",
+    "rename",
+    "lock",
+    "unlock",
+    "reopen",
+    "sync",
+    "syncRevision",
+    "fileInfo",
+  ])
+    reg(id, (uri?: v.Uri | { resourceUri: v.Uri }) =>
+      actions.file(id, uri && "resourceUri" in uri ? uri.resourceUri : uri),
+    );
+  for (const id of [
+    "newChange",
+    "editChange",
+    "deleteChange",
+    "shelve",
+    "replaceShelf",
+    "deleteShelf",
+    "unshelve",
+    "submit",
+  ])
+    reg(id, (item?: Item) => actions.change(id, item));
+  for (const id of ["reconcile", "resolve", "syncPreview"] as const)
+    reg(id, (uri?: v.Uri) =>
+      actions.preview(id === "syncPreview" ? "sync" : id, uri),
+    );
+  reg("editSpec", async (node: Item) =>
+    actions.spec(node.kind, node.value, await s.directory()),
+  );
+  reg("applySpec", () => actions.applySpec());
+  reg("visualTool", async () => {
+    const cwd = await s.directory();
+    if (!cwd) return;
+    const tools = [
+      { label: "Resolve conflicts", verb: "resolve", file: true },
+      { label: "File revision graph", verb: "revisiongraph", file: true },
+      { label: "Image or file time-lapse", verb: "timelapse", file: true },
+      { label: "Request code review", verb: "reviewrequest", file: false },
+      { label: "Update code review", verb: "reviewupdate", file: false },
+      { label: "Workspace editor", verb: "client", file: false },
+    ];
+    const tool = await v.window.showQuickPick(tools, { title: "Open in P4V" });
+    if (!tool) return;
+    let dir = cwd;
+    const args = [tool.verb];
+    if (tool.file) {
+      const uri = await s.currentFile();
+      dir = await s.directoryFor(uri);
+      args.push(localSpec(uri.fsPath));
+    }
+    if (tool.verb.startsWith("review")) {
+      const cl = await actions.pickChange(cwd, tool.verb === "reviewrequest");
+      if (!cl) return;
+      if (cl !== "default") args.push("-c", cl);
+    }
+    if (tool.verb === "client") args.push(s.info.clientName);
+    await run(
+      v.workspace
+        .getConfiguration("depotStudio")
+        .get<string>("visualExecutable") || "p4vc",
+      s.validate(dir),
+      args,
+    );
+  });
+  reg("terminal", async () => {
+    const cwd = await s.directory();
+    if (cwd)
+      v.window
+        .createTerminal({ name: "Perforce · " + s.info.clientName, cwd })
+        .show();
+  });
+  reg("log", () => out.show());
+  reg("integrations", async (uri?: v.Uri) => {
+    const { cwd, depot } = await h.file(uri);
+    const result = await s.raw(cwd, ["integrated", depot]);
+    await v.window.showTextDocument(
+      await v.workspace.openTextDocument({
+        content: result || "No integration history.",
+        language: "plaintext",
+      }),
+    );
+  });
+  reg("syncDepot", async (n: Item) => {
+    const cwd = await s.directory();
+    if (
+      cwd &&
+      n?.value?.startsWith("//") &&
+      (await confirm("Sync this depot file to your workspace?", n.value))
+    )
+      await actions.perform(cwd, ["sync", n.value], "Sync file");
+  });
+  reg("depotHistory", async (n: Item) => {
+    const cwd = await s.directory();
+    if (!cwd) return;
+    const r = await h.pick(cwd, n.value, "Depot file history");
+    if (r) await h.diff(cwd, r);
+  });
+  reg("revertUnchanged", async () => {
+    const cwd = await s.directory();
+    if (!cwd) return;
+    const scope = "//" + s.info.clientName + "/...";
+    const result = await s.raw(cwd, ["revert", "-n", "-a", scope]);
+    if (await confirm("Revert unchanged opened files?", result))
+      await actions.perform(cwd, ["revert", "-a", scope], "Revert unchanged");
+  });
+  reg("jobLink", async (n: Item) => {
+    const cwd = await s.directory();
+    if (!cwd) return;
+    const id = await actions.pickChange(cwd);
+    if (
+      id &&
+      (await confirm(
+        "Link " + n.value + " to CL " + id + "?",
+        "Updates the job fix association.",
+      ))
+    )
+      await actions.perform(cwd, ["fix", "-c", id, n.value], "Link job");
+  });
+  reg("openedBy", async (uri?: v.Uri) => {
+    const local = await s.currentFile(uri);
+    const cwd = await s.directoryFor(local);
+    const rows = await s.query(cwd, ["opened", "-a", localSpec(local.fsPath)]);
+    void v.window.showInformationMessage(
+      rows
+        .filter((r) => r.user)
+        .map(
+          (r) =>
+            r.user +
+            "@" +
+            r.client +
+            " · " +
+            r.action +
+            (r.locked !== undefined ? " · locked" : ""),
+        )
+        .join("\n") || "No one has this file open.",
+    );
+  });
+  const saved = context.workspaceState.get<string>("directory");
+  if (
+    saved &&
+    v.workspace.isTrusted &&
+    v.workspace.getWorkspaceFolder(v.Uri.file(saved))
+  )
+    void s.connect(saved).catch((e) => out.appendLine(String(e)));
+  return {
+    session: s,
+    history: h,
+    changes,
+    workspace,
+    actions,
+    scm,
+    openReview: review.bind(null, s),
+    reviewSides: sides.bind(null, s),
+    folderDiff: folderDiff.bind(null, s),
+  };
+}

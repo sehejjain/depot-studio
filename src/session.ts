@@ -1,0 +1,136 @@
+import * as v from "vscode";
+import * as path from "node:path";
+import { stat } from "node:fs/promises";
+import { run, tagged, type Row, type RunOptions } from "./p4";
+
+export class Session {
+  cwd = "";
+  info: Row = {};
+  generation = 0;
+  readonly changed = new v.EventEmitter<void>();
+  constructor(
+    readonly state: v.ExtensionContext,
+    readonly output: v.OutputChannel,
+  ) {}
+  get exe() {
+    return (
+      v.workspace.getConfiguration("depotStudio").get<string>("executable") ||
+      "p4"
+    );
+  }
+
+  validate(cwd: string) {
+    if (
+      !v.workspace.isTrusted ||
+      !path.isAbsolute(cwd) ||
+      !v.workspace.getWorkspaceFolder(v.Uri.file(cwd))
+    ) {
+      throw new Error(
+        "Open and trust the Perforce workspace folder in VS Code.",
+      );
+    }
+    return cwd;
+  }
+  query(cwd: string, args: string[], options?: RunOptions) {
+    return tagged(this.exe, this.validate(cwd), args, options);
+  }
+  raw(cwd: string, args: string[], options?: RunOptions) {
+    return run(this.exe, this.validate(cwd), args, options);
+  }
+  async connect(dir?: string) {
+    if (!dir) {
+      const active = v.window.activeTextEditor?.document.uri;
+      const roots = v.workspace.workspaceFolders ?? [];
+      const choices = roots.map((f) => ({
+        label: f.name,
+        description: f.uri.fsPath,
+        dir: f.uri.fsPath,
+      }));
+      if (active?.scheme === "file" && v.workspace.getWorkspaceFolder(active)) {
+        const dir = path.dirname(active.fsPath);
+        if (!choices.some((c) => c.dir === dir))
+          choices.unshift({
+            label: "Active file directory",
+            description: dir,
+            dir,
+          });
+      }
+      if (!choices.length)
+        throw new Error("Open a local Perforce workspace folder first.");
+      dir =
+        choices.length === 1
+          ? choices[0].dir
+          : (
+              await v.window.showQuickPick(choices, {
+                title: "Connect to a Perforce workspace",
+              })
+            )?.dir;
+    }
+    if (!dir) return;
+    const [info] = await this.query(dir, ["info"], { timeout: 15000 });
+    if (!info?.clientRoot)
+      throw new Error(
+        "P4 could not identify a client workspace. Check P4CLIENT and P4CONFIG, then reconnect.",
+      );
+    this.cwd = dir;
+    this.info = info;
+    this.generation++;
+    await this.state.workspaceState.update("directory", dir);
+    this.changed.fire();
+  }
+  async directory() {
+    if (!this.cwd) await this.connect();
+    return this.cwd;
+  }
+  async currentFile(uri?: v.Uri) {
+    uri ??= v.window.activeTextEditor?.document.uri;
+    if (!uri || uri.scheme !== "file")
+      throw new Error("Select a workspace file first.");
+    this.validate(path.dirname(uri.fsPath));
+    return uri;
+  }
+  async directoryFor(uri: v.Uri) {
+    const dir = (await stat(uri.fsPath).catch(() => undefined))?.isDirectory()
+      ? uri.fsPath
+      : path.dirname(uri.fsPath);
+    return this.validate(dir);
+  }
+  report(error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    this.output.appendLine(message);
+    void v.window.showErrorMessage(message);
+  }
+}
+
+export function revisionUri(cwd: string, depot: string, version: string) {
+  return v.Uri.from({
+    scheme: "p4-revision",
+    path: "/" + path.posix.basename(depot),
+    query: JSON.stringify({ cwd, depot, version }),
+  });
+}
+export function revisionData(uri: v.Uri): {
+  cwd: string;
+  depot: string;
+  version: string;
+} {
+  const data = JSON.parse(uri.query);
+  if (
+    typeof data.cwd !== "string" ||
+    typeof data.depot !== "string" ||
+    !data.depot.startsWith("//") ||
+    /[@#*]|\.\.\./.test(data.depot) ||
+    !/^(#[1-9]\d*|@=[1-9]\d*|)$/.test(data.version) ||
+    /[\r\n\0]/.test(data.depot)
+  )
+    throw new Error("Invalid Perforce revision.");
+  return data;
+}
+export function command(
+  id: string,
+  title: string,
+  ...args: unknown[]
+): v.Command {
+  return { command: "depotStudio." + id, title, arguments: args };
+}
+export const firstLine = (s: string) => (s ?? "").trim().split(/\r?\n/)[0];

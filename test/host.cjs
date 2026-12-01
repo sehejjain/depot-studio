@@ -1,0 +1,86 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const {
+  runTests,
+  downloadAndUnzipVSCode,
+  resolveCliArgsFromVSCodeExecutablePath,
+} = require("@vscode/test-electron");
+const { fixture } = require("./fixture.cjs");
+
+async function main() {
+  const f = fixture();
+  try {
+    const root = path.resolve(__dirname, "..");
+    const executable =
+      process.env.VSCODE_BIN || (await downloadAndUnzipVSCode("stable"));
+    const profile = path.join(f.base, "profile"),
+      extensions = path.join(f.base, "extensions");
+    const args = [
+      "--user-data-dir=" + profile,
+      "--extensions-dir=" + extensions,
+    ];
+    const pkg = process.env.STUDIO_VSIX;
+    let dev = root;
+    if (pkg) {
+      const [cli, ...cliArgs] =
+        resolveCliArgsFromVSCodeExecutablePath(executable);
+      execFileSync(
+        cli,
+        [...cliArgs, ...args, "--install-extension", path.resolve(pkg)],
+        { stdio: "inherit", env: process.env },
+      );
+      dev = path.join(f.base, "test-runner");
+      fs.mkdirSync(dev);
+      fs.writeFileSync(
+        path.join(dev, "package.json"),
+        JSON.stringify({
+          name: "studio-test-runner",
+          publisher: "local",
+          version: "0.0.0",
+          engines: { vscode: "*" },
+        }),
+      );
+    }
+    const settings = path.join(profile, "User");
+    fs.mkdirSync(settings, { recursive: true });
+    fs.writeFileSync(
+      path.join(settings, "settings.json"),
+      JSON.stringify({
+        "depotStudio.executable": f.exe,
+        "workbench.startupEditor": "none",
+        "window.restoreWindows": "none",
+      }),
+    );
+    await runTests({
+      vscodeExecutablePath: executable,
+      extensionDevelopmentPath: dev,
+      extensionTestsPath: path.join(__dirname, "suite.cjs"),
+      launchArgs: [
+        f.root,
+        ...args,
+        "--disable-gpu",
+        "--disable-crash-reporter",
+        "--skip-welcome",
+        "--skip-release-notes",
+      ],
+      extensionTestsEnv: {
+        ...f.env,
+        STUDIO_TEST_CL: f.cl,
+        STUDIO_TEST_FILE: f.file,
+        STUDIO_INSTALLED: pkg ? "yes" : "",
+      },
+    });
+    assert.equal(
+      f.p4(["-ztag", "-Mj", "changes", "-s", "shelved"]).trim().length > 0,
+      true,
+    );
+  } finally {
+    f.dispose();
+  }
+}
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
