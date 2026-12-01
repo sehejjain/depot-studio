@@ -69,11 +69,12 @@ export class Views implements v.TreeDataProvider<Item> {
   private async children(p?: Item): Promise<Item[]> {
     const { cwd, info } = this.s;
     if (!p) {
-      if (this.view === "changes")
-        return [
-          item("Shelved", "shelved", "", "archive", "All visible shelves"),
-          item("Submitted", "submitted", "", "history", "Client view"),
-        ];
+      if (this.view === "changes") {
+        const submitted = item("Submitted", "submitted", "", "history");
+        submitted.id = "submitted";
+        submitted.collapsibleState = v.TreeItemCollapsibleState.Expanded;
+        return [item("Shelved", "shelved", "", "archive"), submitted];
+      }
       return [
         item(
           info.clientName,
@@ -112,12 +113,12 @@ export class Views implements v.TreeDataProvider<Item> {
       const changes = await this.s.query(cwd, args);
       const entries = changes.map((c) => {
         const n = new Item(
-          "CL " + c.change + "  " + firstLine(c.desc),
+          firstLine(c.desc) || "Changelist " + c.change,
           "change-" + p.kind,
           c.change,
           true,
           p.kind === "shelved" ? "archive" : "git-commit",
-          c.user,
+          "CL " + c.change + " · " + c.user,
         );
         n.tooltip = c.desc;
         return n;
@@ -136,9 +137,15 @@ export class Views implements v.TreeDataProvider<Item> {
             file.depotFile,
             false,
             "file",
-            file.action + " · " + path.posix.dirname(file.depotFile),
+            path.posix.dirname(file.depotFile),
           );
-          n.tooltip = file.depotFile;
+          n.resourceUri = v.Uri.from({
+            scheme: "p4-change-file",
+            path: file.depotFile.slice(1),
+            query: file.action,
+          });
+          n.iconPath = v.ThemeIcon.File;
+          n.tooltip = file.action + " · " + file.depotFile;
           n.command = command(
             "changeFileDiff",
             "Open file diff",

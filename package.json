@@ -2,7 +2,7 @@
   "name": "depot-studio",
   "displayName": "Depot Studio",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -198,7 +198,8 @@
       {
         "command": "depotStudio.reopen",
         "title": "Move File to Changelist…",
-        "category": "Depot Studio"
+        "category": "Depot Studio",
+        "icon": "$(arrow-swap)"
       },
       {
         "command": "depotStudio.sync",
@@ -269,8 +270,9 @@
       },
       {
         "command": "depotStudio.syncPreview",
-        "title": "Preview Get Latest…",
-        "category": "Depot Studio"
+        "title": "Preview Incoming Revisions…",
+        "category": "Depot Studio",
+        "icon": "$(cloud-download)"
       },
       {
         "command": "depotStudio.editSpec",
@@ -356,6 +358,24 @@
         "category": "Depot Studio",
         "title": "Compare Shelf with Working File",
         "icon": "$(compare-changes)"
+      },
+      {
+        "command": "depotStudio.openWorking",
+        "category": "Depot Studio",
+        "title": "Open Working File",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "depotStudio.p4Annotate",
+        "category": "Depot Studio",
+        "title": "P4 Annotate: Toggle Current Line",
+        "icon": "$(person)"
+      },
+      {
+        "command": "depotStudio.annotateOutput",
+        "category": "Depot Studio",
+        "title": "P4 Annotate: Show Command Output",
+        "icon": "$(output)"
       }
     ],
     "menus": {
@@ -509,6 +529,10 @@
         {
           "command": "depotStudio.shelfWorking",
           "when": "false"
+        },
+        {
+          "command": "depotStudio.openWorking",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -531,6 +555,11 @@
           "command": "depotStudio.applySpec",
           "when": "depotStudio.editingSpec",
           "group": "navigation"
+        },
+        {
+          "command": "depotStudio.p4Annotate",
+          "when": "depotStudio.connected && resourceScheme == file",
+          "group": "navigation@8"
         }
       ],
       "editor/context": [
@@ -550,15 +579,26 @@
       "scm/resourceState/context": [
         {
           "command": "depotStudio.diffHave",
-          "when": "scmProvider == depotStudio && scmResourceState == p4Opened && !listMultiSelection"
+          "when": "scmProvider == depotStudio && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection"
         },
         {
           "command": "depotStudio.reopen",
-          "when": "scmProvider == depotStudio && scmResourceState == p4Opened && !listMultiSelection"
+          "when": "scmProvider == depotStudio && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection",
+          "group": "inline@2"
         },
         {
           "command": "depotStudio.revert",
-          "when": "scmProvider == depotStudio && scmResourceState == p4Opened && !listMultiSelection"
+          "when": "scmProvider == depotStudio && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection"
+        },
+        {
+          "command": "depotStudio.openWorking",
+          "when": "scmProvider == depotStudio && scmResourceState == p4Opened && !listMultiSelection",
+          "group": "inline@1"
+        },
+        {
+          "command": "depotStudio.p4Annotate",
+          "when": "scmProvider == depotStudio && scmResourceState == p4Opened && !listMultiSelection",
+          "group": "1_inspect"
         }
       ],
       "depotStudio.fileMenu": [
@@ -633,6 +673,18 @@
         {
           "command": "depotStudio.integrations",
           "group": "3_info@2"
+        },
+        {
+          "command": "depotStudio.p4Annotate",
+          "group": "1_history@0"
+        },
+        {
+          "command": "depotStudio.annotateOutput",
+          "group": "1_history@2"
+        },
+        {
+          "command": "depotStudio.syncPreview",
+          "group": "2_workspace@0"
         }
       ],
       "scm/title": [
@@ -648,13 +700,18 @@
         },
         {
           "command": "depotStudio.submitDefault",
-          "when": "scmProvider == depotStudio",
-          "group": "1_perforce@2"
+          "when": "scmProvider == depotStudio && depotStudio.hasDefaultFiles",
+          "group": "navigation@0"
         },
         {
           "command": "depotStudio.reconcile",
           "when": "scmProvider == depotStudio",
           "group": "1_perforce@3"
+        },
+        {
+          "command": "depotStudio.syncPreview",
+          "when": "scmProvider == depotStudio",
+          "group": "navigation@2"
         }
       ],
       "scm/resourceGroup/context": [
@@ -666,7 +723,7 @@
         {
           "command": "depotStudio.submit",
           "when": "scmProvider == depotStudio && !listMultiSelection",
-          "group": "2_change@1"
+          "group": "inline@2"
         },
         {
           "command": "depotStudio.shelve",
@@ -700,8 +757,10 @@
       "scm": [
         {
           "id": "depotStudio.changes",
-          "name": "Perforce Shelves and History",
-          "icon": "media/studio.svg"
+          "name": "Perforce History",
+          "visibility": "visible",
+          "icon": "media/studio.svg",
+          "when": "depotStudio.connected"
         },
         {
           "id": "depotStudio.workspace",
@@ -714,9 +773,9 @@
     },
     "viewsWelcome": [
       {
-        "view": "depotStudio.changes",
-        "contents": "Open a folder configured for Perforce.\n[Connect Workspace](command:depotStudio.connect)",
-        "when": "!depotStudio.connected"
+        "view": "scm",
+        "when": "!depotStudio.connected && workspaceFolderCount > 0",
+        "contents": "[Connect Perforce Workspace](command:depotStudio.connect)"
       }
     ],
     "configuration": {

@@ -11,6 +11,7 @@ import {
   type Mode,
 } from "./review";
 import { Actions, confirm } from "./actions";
+import { FileSync } from "./sync";
 import { Scm } from "./scm";
 import { streamMap } from "./streams";
 import { localSpec, run, type Row } from "./p4";
@@ -20,7 +21,8 @@ export function activate(context: v.ExtensionContext) {
   const s = new Session(context, out),
     h = new History(s),
     actions = new Actions(s),
-    scm = new Scm(s);
+    scm = new Scm(s),
+    fileSync = new FileSync(s);
   const changes = new Views(s, "changes"),
     workspace = new Views(s, "workspace");
   const status = v.window.createStatusBarItem(v.StatusBarAlignment.Left, 30);
@@ -56,8 +58,11 @@ export function activate(context: v.ExtensionContext) {
     h,
     s.changed,
     scm,
+    fileSync,
+    v.window.registerFileDecorationProvider(scm),
     status,
     v.workspace.registerTextDocumentContentProvider("p4-revision", h),
+    v.workspace.registerTextDocumentContentProvider("p4-annotate", h),
   );
   if (v.workspace.registerTimelineProvider)
     context.subscriptions.push(
@@ -86,7 +91,11 @@ export function activate(context: v.ExtensionContext) {
       workspace.clear();
       h.refresh();
       void scm.refresh().catch((e) => out.appendLine(String(e)));
-      status.text = "$(repo) " + s.info.clientName;
+      void fileSync.update();
+      status.text = s.info.clientStream
+        ? "$(git-branch) " + s.info.clientStream.split("/").pop()
+        : "$(repo) " + s.info.clientName;
+
       status.tooltip = [
         s.info.userName,
         s.info.clientStream,
@@ -101,6 +110,13 @@ export function activate(context: v.ExtensionContext) {
         !!s.cwd,
       );
     }),
+    v.window.onDidChangeWindowState(({ focused }) => {
+      if (focused) void fileSync.update();
+    }),
+    v.window.onDidChangeTextEditorSelection((e) => h.selection(e.textEditor)),
+    v.window.onDidChangeActiveTextEditor(
+      (e) => void fileSync.update(e?.document.uri),
+    ),
     v.window.onDidChangeVisibleTextEditors((editors) =>
       editors.forEach((e) => h.paint(e)),
     ),
@@ -129,8 +145,14 @@ export function activate(context: v.ExtensionContext) {
   );
   reg("folders", () => compareFolders(s));
   reg("connect", async (dir?: string) => {
+    const firstConnection = !context.workspaceState.get("directory");
     await s.connect(typeof dir === "string" ? dir : undefined);
-    if (s.cwd) await v.commands.executeCommand("workbench.view.scm");
+    if (!s.cwd) return;
+    await v.commands.executeCommand("workbench.view.scm");
+    if (firstConnection)
+      await v.commands.executeCommand("depotStudio.changes.focus", {
+        preserveFocus: true,
+      });
   });
   reg("refresh", async () => {
     if (!s.cwd) {
@@ -209,6 +231,17 @@ export function activate(context: v.ExtensionContext) {
     );
   });
   reg("diffHead", (uri?: v.Uri) => h.working("head", uri));
+  const resourceUri = (target?: v.Uri | v.SourceControlResourceState) =>
+    target && "resourceUri" in target ? target.resourceUri : target;
+  reg("p4Annotate", (target?: v.Uri | v.SourceControlResourceState) =>
+    h.toggleWorking(resourceUri(target), true),
+  );
+  reg("annotateOutput", (target?: v.Uri | v.SourceControlResourceState) =>
+    h.rawAnnotation(resourceUri(target)),
+  );
+  reg("openWorking", (state: v.SourceControlResourceState) =>
+    v.window.showTextDocument(state.resourceUri, { preview: true }),
+  );
   reg("workingAnnotation", (uri?: v.Uri) => h.toggleWorking(uri));
   reg("annotate", (uri?: v.Uri) => h.annotate(uri));
   reg("timeLapse", (uri?: v.Uri) => h.annotate(uri, true));
@@ -386,6 +419,7 @@ export function activate(context: v.ExtensionContext) {
     void s.connect(saved).catch((e) => out.appendLine(String(e)));
   return {
     session: s,
+    fileSync,
     history: h,
     changes,
     workspace,
