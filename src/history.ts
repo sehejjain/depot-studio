@@ -27,7 +27,8 @@ export class History
   private readonly marks = v.window.createTextEditorDecorationType({
     before: {
       color: new v.ThemeColor("editorCodeLens.foreground"),
-      margin: "0 1.5em 0 0",
+      margin: "0 1em 0 0",
+      backgroundColor: new v.ThemeColor("editor.lineHighlightBackground"),
     },
   });
   private readonly inlineMark = v.window.createTextEditorDecorationType({
@@ -85,6 +86,7 @@ export class History
           signal: cancel.signal,
         });
       }
+      if (/delete|purge/.test(file.action)) return "";
       return await this.s.raw(cwd, ["print", "-q", depot + version], {
         signal: cancel.signal,
       });
@@ -111,24 +113,26 @@ export class History
     options: v.TimelineOptions,
     token: v.CancellationToken,
   ) {
-    if (
-      !this.s.cwd ||
-      uri.scheme !== "file" ||
-      !v.workspace.getWorkspaceFolder(uri) ||
-      token.isCancellationRequested
-    )
-      return;
-    const file = await stat(uri.fsPath).catch(() => undefined);
-    if (file?.isDirectory()) return this.folderTimeline([uri], options, token);
-    if (!file?.isFile()) return;
-    const cwd = path.dirname(uri.fsPath);
+    if (!this.s.cwd || token.isCancellationRequested) return;
+    let cwd: string, depotSpec: string;
+    if (uri.scheme === "file") {
+      if (!v.workspace.getWorkspaceFolder(uri)) return;
+      const file = await stat(uri.fsPath).catch(() => undefined);
+      if (file?.isDirectory())
+        return this.folderTimeline([uri], options, token);
+      cwd = path.dirname(uri.fsPath);
+      depotSpec = localSpec(uri.fsPath);
+    } else if (uri.scheme === "p4-revision" || uri.scheme === "p4-annotate") {
+      const revision = revisionData(uri);
+      cwd = revision.cwd;
+      depotSpec = revision.depot;
+    } else return;
     const cancel = new AbortController();
     const sub = token.onCancellationRequested(() => cancel.abort());
     try {
       const limit = Math.max(1, Math.min(options.limit ?? 50, 200));
       const spec =
-        localSpec(uri.fsPath) +
-        (options.cursor ? "#" + Number(options.cursor) : "");
+        depotSpec + (options.cursor ? "#" + Number(options.cursor) : "");
       const rows = await this.list(cwd, spec, limit + 1, cancel.signal);
       return {
         items: rows.slice(0, limit).map((r) => {
@@ -137,7 +141,8 @@ export class History
             Number(r.time) * 1000,
           );
           item.id = r.depotFile + "#" + r.rev;
-          item.description = "#" + r.rev + " · " + r.user + " · CL " + r.change;
+          item.description =
+            "rev " + r.rev + " · " + r.user + " · #" + r.change;
           item.tooltip = r.desc;
           item.iconPath = new v.ThemeIcon("git-commit");
           if (!/delete|purge/.test(r.action))
@@ -148,7 +153,9 @@ export class History
             cwd,
             r,
           );
-          item.contextValue = "depotRevision";
+          item.contextValue = item.resourceUri
+            ? "depotRevision"
+            : "depotDeletion";
           return item;
         }),
         cursor: rows[limit]?.rev,
@@ -220,7 +227,7 @@ export class History
       const items = shown.map(({ cwd, r }) => {
         const it = new v.TimelineItem(firstLine(r.desc), Number(r.time) * 1000);
         it.id = cwd + "@" + r.change;
-        it.description = "CL " + r.change + " · " + r.user;
+        it.description = "#" + r.change + " · " + r.user;
         it.tooltip = r.desc;
         it.iconPath = new v.ThemeIcon("git-commit");
         it.command = command(
@@ -244,7 +251,7 @@ export class History
 
   async file(uri?: v.Uri) {
     uri ??= v.window.activeTextEditor?.document.uri;
-    if (uri?.scheme === "p4-revision") {
+    if (uri?.scheme === "p4-revision" || uri?.scheme === "p4-annotate") {
       const { cwd, depot, version } = revisionData(uri);
       return {
         cwd,
@@ -266,8 +273,8 @@ export class History
       const rows = await this.list(cwd, depot + cursor, 101);
       if (!rows.length) throw new Error("No revisions are available.");
       const items = rows.slice(0, 100).map((r) => ({
-        label: "#" + r.rev + "  " + firstLine(r.desc),
-        description: "CL " + r.change + " · " + r.user,
+        label: "rev " + r.rev + "  " + firstLine(r.desc),
+        description: "#" + r.change + " · " + r.user,
         detail:
           new Date(Number(r.time) * 1000).toLocaleString() + " · " + r.action,
         row: r,
@@ -292,7 +299,7 @@ export class History
       "vscode.diff",
       revisionUri(cwd, r.depotFile, before),
       revisionUri(cwd, r.depotFile, after),
-      path.posix.basename(r.depotFile) + " · #" + r.rev + " · CL " + r.change,
+      path.posix.basename(r.depotFile) + " · rev " + r.rev + " · #" + r.change,
     );
   }
   async compare(uri?: v.Uri) {
@@ -337,33 +344,69 @@ export class History
     return doc.uri;
   }
   private async origins(cwd: string, depot: string, rev: string) {
-    return (
-      await this.s.query(cwd, ["annotate", "-I", "-c", "-u", depot + "#" + rev])
-    ).filter((r) => r.lower && r.data !== undefined);
+    const [origins, log] = await Promise.all([
+      this.s.query(cwd, ["annotate", "-I", "-c", "-u", depot + "#" + rev]),
+      this.list(cwd, depot + "#" + rev, 100).catch(() => []),
+    ]);
+    const subjects = new Map(log.map((r) => [r.change, firstLine(r.desc)]));
+    return origins
+      .filter((r) => r.lower && r.data !== undefined)
+      .map((r) => ({ ...r, subject: subjects.get(r.lower) ?? "" }) as Row);
   }
-  async annotate(uri?: v.Uri, select = false, step = 0) {
+  async annotate(uri?: v.Uri, step = 0) {
     const f = await this.file(uri);
     let rev = f.rev;
-    if (select) {
-      const r = await this.pick(
-        f.cwd,
-        f.depot,
-        "Time-lapse · select a revision to annotate",
-      );
-      if (!r) return;
-      rev = r.rev;
-    } else if (step) {
+    if (step) {
       rev = String(Number(rev) + step);
     }
     if (Number(rev) < 1) throw new Error("Already at the first revision.");
     if (!Number(rev))
       throw new Error("Select a submitted file revision to annotate.");
-    const snapshot = revisionUri(f.cwd, f.depot, "#" + rev);
+    const source = v.window.activeTextEditor;
+    return this.showAnnotated(
+      f.cwd,
+      f.depot,
+      rev,
+      !uri || source?.document.uri.toString() === uri.toString()
+        ? source
+        : undefined,
+    );
+  }
+  async showAnnotated(
+    cwd: string,
+    depot: string,
+    rev: string,
+    source?: v.TextEditor,
+    current = () => true,
+    preserveFocus = false,
+    deleted = false,
+  ) {
+    const snapshot = revisionUri(cwd, depot, "#" + rev);
     const doc = await v.workspace.openTextDocument(snapshot);
-    const rows = await this.origins(f.cwd, f.depot, rev);
+    if (!current()) return;
+    const rows = deleted ? [] : await this.origins(cwd, depot, rev);
+    if (!current()) return;
+    let selection: v.Range | undefined;
+    if (source && source.document !== doc) {
+      const line = source.selection.active.line;
+      const mapping = lineMap(
+        source.document.getText().split(/\r?\n/),
+        doc.getText().split(/\r?\n/),
+      );
+      let target = mapping.indexOf(line);
+      if (target < 0)
+        target = mapping.findIndex((n) => n !== undefined && n > line);
+      if (target < 0) target = Math.min(line, doc.lineCount - 1);
+      selection = new v.Range(target, 0, target, 0);
+    }
     this.focused.delete(snapshot.toString());
-    const editor = await v.window.showTextDocument(doc, { preview: true });
     this.attribution.set(snapshot.toString(), rows);
+    const editor = await v.window.showTextDocument(doc, {
+      preview: true,
+      preserveFocus,
+      viewColumn: source?.viewColumn,
+      selection,
+    });
     this.paint(editor);
     return { uri: snapshot, lines: rows.length };
   }
@@ -424,21 +467,23 @@ export class History
     const key = editor.document.uri.toString();
     if (!this.focused.has(key)) return;
     const index = editor.selection.active.line;
-    const row = this.attribution.get(key)?.[index];
+    const rows = this.attribution.get(key);
+    if (!rows || index >= rows.length) {
+      editor.setDecorations(this.inlineMark, []);
+      return;
+    }
+    const row = rows[index];
     const line = editor.document.lineAt(index);
     editor.setDecorations(this.inlineMark, [
       {
         range: line.range,
-        hoverMessage: new v.MarkdownString().appendText(
-          row
-            ? [row.user, "CL " + row.lower, row.time, row.depotFile0]
-                .filter(Boolean)
-                .join(" · ")
-            : "No submitted attribution for this working line.",
-        ),
         renderOptions: {
           after: {
-            contentText: row ? row.user + " · CL " + row.lower : "Working copy",
+            contentText: row
+              ? [row.subject, row.user, "#" + row.lower]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "Working copy",
           },
         },
       },
@@ -456,6 +501,7 @@ export class History
         base.map((r) => r.data.replace(/\r?\n$/, "")),
         working,
       );
+      if (working.at(-1) === "") map.pop();
       this.attribution.set(
         key,
         Array.from(map, (i) => (i === undefined ? undefined : base[i])),
@@ -471,28 +517,57 @@ export class History
     editor.setDecorations(this.inlineMark, []);
     editor.setDecorations(
       this.marks,
-      rows.slice(0, editor.document.lineCount).map((r, i) => ({
-        range: new v.Range(i, 0, i, 0),
-        hoverMessage: new v.MarkdownString().appendText(
-          r
-            ? "CL " +
-                r.lower +
-                " · " +
-                r.user +
-                " · " +
-                r.time +
-                "\n" +
-                (r.depotFile0 || "")
-            : "No submitted line attribution.",
-        ),
-        renderOptions: {
-          before: {
-            contentText: r ? "CL " + r.lower + "  " + r.user : "Working copy",
-            width: "22ch",
+      rows.slice(0, editor.document.lineCount).map((row, i) => {
+        const start =
+          i === 0 ||
+          row?.lower !== rows[i - 1]?.lower ||
+          row?.user !== rows[i - 1]?.user;
+        const label = row ? "#" + row.lower + "  " + row.user : "Working copy";
+        return {
+          range: new v.Range(i, 0, i, 0),
+          renderOptions: {
+            before: {
+              contentText: start
+                ? label.length > 18
+                  ? label.slice(0, 17) + "…"
+                  : label
+                : " ",
+              width: "19ch",
+              color: row
+                ? new v.ThemeColor("editorCodeLens.foreground")
+                : new v.ThemeColor("gitDecoration.modifiedResourceForeground"),
+            },
           },
-        },
-      })),
+        };
+      }),
     );
+  }
+  provideHover(doc: v.TextDocument, pos: v.Position) {
+    const rows = this.attribution.get(doc.uri.toString());
+    if (!rows || pos.line >= rows.length) return;
+    const row = rows[pos.line];
+    if (!row)
+      return new v.Hover("Working copy · This line has no submitted origin.");
+    const cwd =
+      doc.uri.scheme === "file"
+        ? path.dirname(doc.uri.fsPath)
+        : revisionData(doc.uri).cwd;
+    const card = new v.MarkdownString();
+    card.isTrusted = { enabledCommands: ["depotStudio.review"] };
+    card
+      .appendMarkdown("**")
+      .appendText(row.subject || "#" + row.lower)
+      .appendMarkdown("**\n\n")
+      .appendText(row.user + "  ·  " + row.time)
+      .appendMarkdown("\n\n");
+    if (row.depotFile0) card.appendText(row.depotFile0).appendMarkdown("\n\n");
+    const args = encodeURIComponent(
+      JSON.stringify([cwd, row.lower, "submitted"]),
+    );
+    card.appendMarkdown(
+      "[Review #" + row.lower + "](command:depotStudio.review?" + args + ")",
+    );
+    return new v.Hover(card, doc.lineAt(pos.line).range);
   }
   forget(doc: v.TextDocument) {
     this.focused.delete(doc.uri.toString());

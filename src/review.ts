@@ -109,7 +109,7 @@ export async function openChangeDiff(
   }
   await v.commands.executeCommand(
     "vscode.changes",
-    id === "default" ? "Default changelist" : "CL " + id,
+    id === "default" ? "Default changelist" : "#" + id,
     changes,
   );
 }
@@ -124,7 +124,7 @@ export async function openFileDiff(
   local = false,
 ) {
   const [left, right] = await sides(s, cwd, id, mode, file, client, local);
-  const change = id === "default" ? "Default changelist" : "CL " + id;
+  const change = id === "default" ? "Default changelist" : "#" + id;
   await v.commands.executeCommand(
     "vscode.diff",
     left,
@@ -144,7 +144,7 @@ export async function review(
 ) {
   const data = await reviewData(s, cwd, id, requested);
   const { details: d, files, mode } = data;
-  const name = id === "default" ? "Default changelist" : "CL " + id;
+  const name = id === "default" ? "Default changelist" : "#" + id;
   const resources = v.Uri.joinPath(s.state.extensionUri, "media");
   const panel = v.window.createWebviewPanel(
     "depotStudio.review",

@@ -47,10 +47,10 @@ export class FileSync {
       this.item.tooltip = [
         file.depotFile,
         "Workspace: " +
-          (file.haveRev ? "#" + file.haveRev : "no synced revision"),
+          (file.haveRev ? "rev " + file.haveRev : "no synced revision"),
         "Depot: " +
           (file.headRev
-            ? "#" + file.headRev + " · CL " + file.headChange
+            ? "rev " + file.headRev + " · #" + file.headChange
             : "no submitted revision"),
         "Click to preview incoming revisions for this file.",
       ].join("\n");

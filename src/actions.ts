@@ -45,7 +45,7 @@ export class Actions {
       info.clientName,
     ]);
     const choices = rows.map((r) => ({
-      label: "CL " + r.change,
+      label: "#" + r.change,
       description: firstLine(r.desc),
       id: r.change,
     }));
@@ -192,7 +192,7 @@ export class Actions {
       id = (
         await v.window.showQuickPick(
           rows.map((r) => ({
-            label: "CL " + r.change,
+            label: "#" + r.change,
             description: r.user + " · " + firstLine(r.desc),
             id: r.change,
           })),
@@ -218,7 +218,16 @@ export class Actions {
         "-c",
         dest,
       ]);
-      if (await confirm("Unshelve CL " + id + " into " + dest + "?", preview))
+      if (
+        await confirm(
+          "Unshelve #" +
+            id +
+            " into " +
+            (dest === "default" ? "default" : "#" + dest) +
+            "?",
+          preview,
+        )
+      )
         await this.perform(
           cwd,
           ["unshelve", "-s", id, "-c", dest],
@@ -251,25 +260,22 @@ export class Actions {
       deleteShelf: "Delete the shelf in",
       deleteChange: "Delete empty",
     };
+    const change = id === "default" ? "default changelist" : "#" + id;
     const detail =
       action === "submit"
         ? (await this.s.query(cwd, ["opened", "-c", id]))
             .filter((r) => r.depotFile)
             .map((r) => r.action + "  " + r.depotFile)
             .join("\n")
-        : "Changelist " + id;
+        : change;
     if (
       !(await confirm(
-        label[action] + " changelist " + id + "?",
+        label[action] + " " + change + "?",
         detail || "No opened files.",
       ))
     )
       return;
-    await this.perform(
-      cwd,
-      actions[action],
-      label[action] + " changelist " + id,
-    );
+    await this.perform(cwd, actions[action], label[action] + " " + change);
     return true;
   }
   async preview(operation: "reconcile" | "resolve" | "sync", uri?: v.Uri) {

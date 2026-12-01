@@ -18,7 +18,11 @@ exports.run = async function () {
   const sections = ext.packageJSON.contributes.views.scm;
   assert.deepEqual(
     sections.map((v) => v.id),
-    ["depotStudio.changes", "depotStudio.workspace"],
+    [
+      "depotStudio.timeLapseView",
+      "depotStudio.changes",
+      "depotStudio.workspace",
+    ],
   );
   const categories = await api.changes.getChildren();
   assert.deepEqual(
@@ -112,12 +116,35 @@ exports.run = async function () {
       await api.workspace.getChildren(roots.find((n) => n.kind === "mapped"))
     ).some((n) => n.value === "//depot/sample.txt"),
   );
+  const clients = roots.find((n) => n.kind === "clients"),
+    branches = roots.find((n) => n.kind === "branches");
+  assert.deepEqual(
+    (await api.workspace.getChildren(clients)).map((n) => n.value),
+    ["studio-test"],
+  );
+  assert.deepEqual(
+    (await api.workspace.getChildren(branches)).map((n) => n.value),
+    ["studio-mapping"],
+  );
+  await api.session.state.workspaceState.update("allCatalogOwners", true);
+  assert.ok(
+    (await api.workspace.getChildren(clients)).some(
+      (n) => n.value === "peer-workspace",
+    ),
+  );
+  assert.ok(
+    (await api.workspace.getChildren(branches)).some(
+      (n) => n.value === "teammate-mapping",
+    ),
+  );
+  await api.session.state.workspaceState.update("allCatalogOwners", false);
   const page = await api.history.provideTimeline(
     file,
     { limit: 1 },
     token.token,
   );
   assert.equal(page.items.length, 1);
+  assert.equal(page.items[0].description, "rev 2 · studio · #2");
   assert.equal(page.cursor, "1");
   const older = await api.history.provideTimeline(
     file,
@@ -146,6 +173,49 @@ exports.run = async function () {
       await api.session.raw(cwd, ["annotate", "-u", "//depot/sample.txt#2"])
     ).trimEnd() + "\n",
   );
+  for (const uri of [marked.uri, raw]) {
+    const snapshotTimeline = await api.history.provideTimeline(
+      uri,
+      { limit: 4 },
+      token.token,
+    );
+    assert.deepEqual(
+      snapshotTimeline.items.map((r) => r.id),
+      ["//depot/sample.txt#2", "//depot/sample.txt#1"],
+    );
+  }
+  const initialEditor = await v.window.showTextDocument(file);
+  await initialEditor.edit((e) =>
+    e.insert(new v.Position(0, 0), "unsaved local header\n"),
+  );
+  initialEditor.selection = new v.Selection(2, 0, 2, 0);
+  const time = await v.commands.executeCommand("depotStudio.timeLapse", file);
+  assert.equal(time.lines, 2);
+  const old = await api.timeLapse.select(1);
+  assert.match(
+    (await v.workspace.openTextDocument(old.uri)).getText(),
+    /^first line/,
+  );
+  assert.equal(
+    v.window.visibleTextEditors.find(
+      (e) => e.document.uri.toString() === old.uri.toString(),
+    ).selection.active.line,
+    1,
+  );
+  const hover = api.history.provideHover(
+    await v.workspace.openTextDocument(old.uri),
+    new v.Position(1, 0),
+  );
+  assert.match(
+    hover.contents[0].value.replaceAll("&nbsp;", " "),
+    /Add the first revision/,
+  );
+  assert.deepEqual(hover.contents[0].isTrusted.enabledCommands, [
+    "depotStudio.review",
+  ]);
+  await v.commands.executeCommand("depotStudio.closeTimeLapse");
+  await v.window.showTextDocument(file);
+  await v.commands.executeCommand("workbench.action.files.revert");
   const annotation = (
     await api.session.query(cwd, [
       "annotate",
@@ -164,17 +234,24 @@ exports.run = async function () {
     { limit: 1 },
     token.token,
   );
-  assert.equal(folderPage.items[0].description, "CL 2 · studio");
+  assert.equal(folderPage.items[0].description, "#2 · studio");
   const folderNext = await api.history.folderTimeline(
     [v.Uri.file(cwd)],
     { limit: 1, cursor: folderPage.cursor },
     token.token,
   );
-  assert.equal(folderNext.items[0].description, "CL 1 · studio");
+  assert.equal(folderNext.items[0].description, "#1 · studio");
   await v.commands.executeCommand("depotStudio.workingAnnotation", file);
   const editor = v.window.activeTextEditor;
   assert.equal(editor.document.uri.toString(), file.toString());
   assert.equal(api.history.attribution.get(file.toString())[0], undefined);
+  assert.equal(
+    api.history.provideHover(
+      editor.document,
+      new v.Position(editor.document.lineCount - 1, 0),
+    ),
+    undefined,
+  );
   assert.equal(api.history.attribution.get(file.toString())[1].lower, "1");
   await v.commands.executeCommand("depotStudio.p4Annotate", file);
   assert.ok(api.history.focused.has(file.toString()));

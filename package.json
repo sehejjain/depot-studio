@@ -2,7 +2,7 @@
   "name": "depot-studio",
   "displayName": "Depot Studio",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -118,7 +118,7 @@
       },
       {
         "command": "depotStudio.timeLapse",
-        "title": "Time-Lapse: Choose Annotated Revision…",
+        "title": "Open Perforce Time-Lapse",
         "category": "Depot Studio",
         "icon": "$(history)"
       },
@@ -153,7 +153,8 @@
       {
         "command": "depotStudio.timelineAnnotate",
         "title": "Annotate Revision",
-        "category": "Depot Studio"
+        "category": "Depot Studio",
+        "icon": "$(person)"
       },
       {
         "command": "depotStudio.timelineCopy",
@@ -328,7 +329,8 @@
       {
         "command": "depotStudio.workingAnnotation",
         "category": "Depot Studio",
-        "title": "Toggle Working File Annotations"
+        "title": "P4 Annotate: Toggle File Annotations",
+        "icon": "$(person)"
       },
       {
         "command": "depotStudio.visualTool",
@@ -376,6 +378,24 @@
         "category": "Depot Studio",
         "title": "P4 Annotate: Show Command Output",
         "icon": "$(output)"
+      },
+      {
+        "command": "depotStudio.filterOwners",
+        "title": "Filter Workspaces and Branch Mappings by Owner…",
+        "icon": "$(filter)",
+        "category": "Depot Studio"
+      },
+      {
+        "command": "depotStudio.fileTimeline",
+        "title": "Open Perforce File Timeline",
+        "icon": "$(history)",
+        "category": "Depot Studio"
+      },
+      {
+        "command": "depotStudio.closeTimeLapse",
+        "title": "Close Time-Lapse",
+        "icon": "$(close)",
+        "category": "Depot Studio"
       }
     ],
     "menus": {
@@ -404,6 +424,11 @@
           "command": "depotStudio.refresh",
           "when": "view == depotStudio.workspace",
           "group": "navigation@2"
+        },
+        {
+          "command": "depotStudio.closeTimeLapse",
+          "when": "view == depotStudio.timeLapseView",
+          "group": "navigation"
         }
       ],
       "view/item/context": [
@@ -454,22 +479,27 @@
           "command": "depotStudio.shelfWorking",
           "when": "view == depotStudio.changes && viewItem == file-shelved",
           "group": "1_diff"
+        },
+        {
+          "command": "depotStudio.filterOwners",
+          "when": "view == depotStudio.workspace && viewItem =~ /^(clients|branches)$/",
+          "group": "inline"
         }
       ],
       "timeline/item/context": [
         {
           "command": "depotStudio.timelineReview",
-          "when": "timelineItem == depotRevision",
+          "when": "timelineItem =~ /^depot(Revision|Deletion)$/",
           "group": "perforce"
         },
         {
           "command": "depotStudio.timelineAnnotate",
           "when": "timelineItem == depotRevision",
-          "group": "perforce"
+          "group": "inline@1"
         },
         {
           "command": "depotStudio.timelineCopy",
-          "when": "timelineItem == depotRevision",
+          "when": "timelineItem =~ /^depot(Revision|Deletion)$/",
           "group": "perforce"
         }
       ],
@@ -533,6 +563,10 @@
         {
           "command": "depotStudio.openWorking",
           "when": "false"
+        },
+        {
+          "command": "depotStudio.closeTimeLapse",
+          "when": "depotStudio.timeLapseOpen"
         }
       ],
       "editor/title": [
@@ -557,9 +591,19 @@
           "group": "navigation"
         },
         {
-          "command": "depotStudio.p4Annotate",
+          "command": "depotStudio.workingAnnotation",
           "when": "depotStudio.connected && resourceScheme == file",
           "group": "navigation@8"
+        },
+        {
+          "command": "depotStudio.fileTimeline",
+          "when": "depotStudio.connected && resourceScheme =~ /^(file|p4-revision|p4-annotate)$/",
+          "group": "navigation@9"
+        },
+        {
+          "command": "depotStudio.timeLapse",
+          "when": "depotStudio.connected && resourceScheme =~ /^(file|p4-revision)$/",
+          "group": "1_perforce"
         }
       ],
       "editor/context": [
@@ -596,12 +640,21 @@
           "group": "inline@1"
         },
         {
-          "command": "depotStudio.p4Annotate",
+          "command": "depotStudio.workingAnnotation",
           "when": "scmProvider == depotStudio && scmResourceState == p4Opened && !listMultiSelection",
+          "group": "1_inspect"
+        },
+        {
+          "command": "depotStudio.fileTimeline",
+          "when": "scmProvider == depotStudio && !listMultiSelection",
           "group": "1_inspect"
         }
       ],
       "depotStudio.fileMenu": [
+        {
+          "command": "depotStudio.fileTimeline",
+          "group": "1_history@0"
+        },
         {
           "command": "depotStudio.history",
           "group": "1_history@0"
@@ -755,6 +808,13 @@
     ],
     "views": {
       "scm": [
+        {
+          "id": "depotStudio.timeLapseView",
+          "name": "Perforce Time-Lapse",
+          "type": "webview",
+          "when": "depotStudio.timeLapseOpen",
+          "visibility": "visible"
+        },
         {
           "id": "depotStudio.changes",
           "name": "Perforce History",

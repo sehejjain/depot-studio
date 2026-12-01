@@ -125,7 +125,7 @@ export class Scm implements v.FileDecorationProvider {
       if (!c.change) continue;
       labels.set(
         c.change,
-        [firstLine(c.desc), "CL " + c.change].filter(Boolean).join(" · "),
+        [firstLine(c.desc), "#" + c.change].filter(Boolean).join(" · "),
       );
       changes.set(c.change, []);
     }
@@ -184,7 +184,7 @@ export class Scm implements v.FileDecorationProvider {
     let count = 0;
     for (const [id, files] of changes) {
       let group = this.groups.get(id);
-      const label = labels.get(id) ?? "CL " + id;
+      const label = labels.get(id) ?? "#" + id;
       if (!group) {
         group = this.control.createResourceGroup("cl-" + id, label);
         group.hideWhenEmpty = id === "default";
