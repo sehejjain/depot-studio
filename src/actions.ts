@@ -161,7 +161,7 @@ export class Actions {
       return;
     await this.perform(cwd, args, "Perforce · " + action);
   }
-  async change(action: string, item?: Item) {
+  async change(action: string, id?: string, message?: string) {
     const cwd = await this.s.directory();
     if (!cwd) return;
     if (action === "newChange") {
@@ -180,7 +180,6 @@ export class Actions {
       );
       return;
     }
-    let id = item?.value;
     if (!id && action === "unshelve") {
       const rows = await this.s.query(cwd, [
         "changes",
@@ -235,10 +234,12 @@ export class Actions {
     };
     if (!actions[action]) throw new Error("Unknown changelist action.");
     if (action === "submit" && id === "default") {
-      const description = await v.window.showInputBox({
-        title: "Submit the default changelist",
-        prompt: "Submit description",
-      });
+      const description =
+        message ??
+        (await v.window.showInputBox({
+          title: "Submit the default changelist",
+          prompt: "Submit description",
+        }));
       if (!description?.trim()) return;
       actions.submit = ["submit", "-d", description];
     }
@@ -257,16 +258,18 @@ export class Actions {
             .join("\n")
         : "Changelist " + id;
     if (
-      await confirm(
+      !(await confirm(
         label[action] + " changelist " + id + "?",
         detail || "No opened files.",
-      )
+      ))
     )
-      await this.perform(
-        cwd,
-        actions[action],
-        label[action] + " changelist " + id,
-      );
+      return;
+    await this.perform(
+      cwd,
+      actions[action],
+      label[action] + " changelist " + id,
+    );
+    return true;
   }
   async preview(operation: "reconcile" | "resolve" | "sync", uri?: v.Uri) {
     const cwd =

@@ -6,7 +6,7 @@ Depot Studio brings Perforce file history, code review, and workspace operations
 
 1. Download the VSIX from [GitHub Releases](https://github.com/sehejjain/depot-studio/releases/latest). Run **Extensions: Install from VSIX…** in VS Code and select the file.
 2. Use VS Code 1.146 or later. Install the [P4 command-line client](https://www.perforce.com/downloads/helix-command-line-client-p4) on the machine running the extension host. In a terminal inside your workspace, check that `p4 info` reports the intended user, client and client root. Use `p4 login` if your server requires a ticket.
-3. Open that folder in VS Code. Choose **Depot Studio** in the Activity Bar, then **Connect Workspace**. If VS Code cannot find the executable, set **Depot Studio › Executable** to its full path in User Settings.
+3. Open that folder in VS Code. Open **Source Control** and select **Connect Workspace** under **Perforce Shelves and History**. If VS Code cannot find the executable, set **Depot Studio › Executable** to its full path in User Settings.
 
 The extension uses the P4 configuration and tickets available in the command’s working directory. File commands use the selected file’s directory. The sidebar uses the connection you select. In a multi-root workspace, **Connect or Switch Workspace** changes the sidebar connection. Commands run in trusted workspaces.
 
@@ -20,11 +20,13 @@ The extension uses the P4 configuration and tickets available in the command’s
 
 ## Review and submit
 
-Open **Changelists** to see pending work for the active client, visible shelves and submitted changes in the client view. **Find Changelists** searches by author, depot path or change number. Load older results as needed.
+Open **Source Control** and select the Perforce repository. Each pending changelist has a group, including empty numbered changes. Select a file to open its native diff. The group menu includes **Open Changelist Diff**, **Submit Changelist**, and shelving actions for numbered changes. Use the repository menu to create a changelist or preview offline work.
 
-The review editor shows the description, author, client, timestamp, linked jobs and file actions. Filter by depot path or action, open a file diff, or open the full change in one multi-file diff. A shelf has separate comparisons against its base revision and against the current working file. Set **Code Review URL** to copy links to your team’s P4 Code Review server.
+Type a description in the Perforce Source Control input and press **Ctrl+Enter** (**Cmd+Enter** on macOS) to submit the default changelist. Confirm the file list before submission. Numbered changelists use their own descriptions.
 
-Create and edit numbered changes, move opened files between changes, shelve, replace or delete a shelf, unshelve into a destination change, and submit. The Source Control view groups opened files by changelist. Revert, delete, replace-shelf and submit actions show their scope before applying.
+Expand **Perforce Shelves and History** to browse shelves and submitted changes. Expand a changelist to see its files in the sidebar. A file opens its native diff. On a shelved file, **Compare Shelf with Working File** compares against your workspace. **Find Changelists** searches by author, depot path or number and opens the native multi-file diff.
+
+Choose **Open Changelist Details** from a changelist’s context menu for the full description, linked jobs, filterable file table or review URL. Set **Code Review URL** to copy links to your team’s P4 Code Review server.
 
 ## Manage a workspace
 

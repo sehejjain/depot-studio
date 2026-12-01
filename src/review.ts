@@ -87,13 +87,63 @@ export async function sides(
   return [revisionUri(cwd, depot, pair.before), after] as const;
 }
 
+export async function openChangeDiff(
+  s: Session,
+  cwd: string,
+  id: string,
+  requested: Mode = "submitted",
+  data?: Awaited<ReturnType<typeof reviewData>>,
+) {
+  const { details, files, mode } =
+    data ?? (await reviewData(s, cwd, id, requested));
+  if (!files.length) {
+    void v.window.showInformationMessage(
+      "This changelist has no file changes.",
+    );
+    return;
+  }
+  const changes = [];
+  for (const file of files) {
+    const [left, right] = await sides(s, cwd, id, mode, file, details.client);
+    changes.push([v.Uri.file(file.depotFile), left, right]);
+  }
+  await v.commands.executeCommand(
+    "vscode.changes",
+    id === "default" ? "Default changelist" : "CL " + id,
+    changes,
+  );
+}
+
+export async function openFileDiff(
+  s: Session,
+  cwd: string,
+  id: string,
+  mode: Mode,
+  file: Row,
+  client: string,
+  local = false,
+) {
+  const [left, right] = await sides(s, cwd, id, mode, file, client, local);
+  const change = id === "default" ? "Default changelist" : "CL " + id;
+  await v.commands.executeCommand(
+    "vscode.diff",
+    left,
+    right,
+    path.posix.basename(file.depotFile) +
+      " · " +
+      change +
+      (local ? " ↔ working" : ""),
+  );
+}
+
 export async function review(
   s: Session,
   cwd: string,
   id: string,
   requested: Mode = "submitted",
 ) {
-  const { details: d, files, mode } = await reviewData(s, cwd, id, requested);
+  const data = await reviewData(s, cwd, id, requested);
+  const { details: d, files, mode } = data;
   const name = id === "default" ? "Default changelist" : "CL " + id;
   const resources = v.Uri.joinPath(s.state.extensionUri, "media");
   const panel = v.window.createWebviewPanel(
@@ -242,12 +292,7 @@ export async function review(
         return;
       }
       if (m?.action === "all" && files.length) {
-        const changes = [];
-        for (const f of files) {
-          const [left, right] = await sides(s, cwd, id, mode, f, d.client);
-          changes.push([v.Uri.file(f.depotFile), left, right]);
-        }
-        await v.commands.executeCommand("vscode.changes", name, changes);
+        await openChangeDiff(s, cwd, id, mode, data);
         return;
       }
       if (
@@ -257,24 +302,14 @@ export async function review(
         (m.action === "local" && mode !== "shelved")
       )
         return;
-      const f = files[m.index];
-      const [left, right] = await sides(
+      await openFileDiff(
         s,
         cwd,
         id,
         mode,
-        f,
+        files[m.index],
         d.client,
         m.action === "local",
-      );
-      await v.commands.executeCommand(
-        "vscode.diff",
-        left,
-        right,
-        path.posix.basename(f.depotFile) +
-          " · " +
-          name +
-          (m.action === "local" ? " ↔ working" : ""),
       );
     } catch (e) {
       s.report(e);

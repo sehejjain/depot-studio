@@ -1,7 +1,7 @@
 import * as v from "vscode";
 import * as path from "node:path";
 import { Session, command, firstLine, revisionUri } from "./session";
-import { type Row } from "./p4";
+import { reviewData } from "./review";
 
 export class Item extends v.TreeItem {
   constructor(
@@ -71,7 +71,6 @@ export class Views implements v.TreeDataProvider<Item> {
     if (!p) {
       if (this.view === "changes")
         return [
-          item("Pending", "pending", "", "edit", info.clientName),
           item("Shelved", "shelved", "", "archive", "All visible shelves"),
           item("Submitted", "submitted", "", "history", "Client view"),
         ];
@@ -107,9 +106,8 @@ export class Views implements v.TreeDataProvider<Item> {
       next.command = command("more", "Load more", this.view, key);
       return [...rows.slice(0, limit), next];
     };
-    if (["pending", "shelved", "submitted"].includes(p.kind)) {
+    if (p.kind === "shelved" || p.kind === "submitted") {
       const args = ["changes", "-l", "-s", p.kind, "-m", String(limit + 1)];
-      if (p.kind === "pending") args.push("-c", info.clientName);
       if (p.kind === "submitted") args.push("//" + info.clientName + "/...");
       const changes = await this.s.query(cwd, args);
       const entries = changes.map((c) => {
@@ -117,39 +115,42 @@ export class Views implements v.TreeDataProvider<Item> {
           "CL " + c.change + "  " + firstLine(c.desc),
           "change-" + p.kind,
           c.change,
-          false,
+          true,
           p.kind === "shelved" ? "archive" : "git-commit",
           c.user,
         );
         n.tooltip = c.desc;
-        n.command = command(
-          "review",
-          "Review changelist",
-          cwd,
-          c.change,
-          p.kind,
-        );
         return n;
       });
-      const result = page(entries);
-      if (p.kind === "pending") {
-        const def = new Item(
-          "Default changelist",
-          "change-default",
-          "default",
-          false,
-          "inbox",
-        );
-        def.command = command(
-          "review",
-          "Review default changelist",
-          cwd,
-          "default",
-          "pending",
-        );
-        return [def, ...(entries.length ? result : [])];
-      }
-      return result;
+      return page(entries);
+    }
+    if (p.kind === "change-submitted" || p.kind === "change-shelved") {
+      const mode = p.kind === "change-shelved" ? "shelved" : "submitted";
+      const { details, files } = await reviewData(this.s, cwd, p.value, mode);
+      if (!files.length) return [note("No file changes")];
+      return page(
+        files.map((file) => {
+          const n = new Item(
+            path.posix.basename(file.depotFile),
+            "file-" + mode,
+            file.depotFile,
+            false,
+            "file",
+            file.action + " · " + path.posix.dirname(file.depotFile),
+          );
+          n.tooltip = file.depotFile;
+          n.command = command(
+            "changeFileDiff",
+            "Open file diff",
+            cwd,
+            p.value,
+            mode,
+            file,
+            details.client,
+          );
+          return n;
+        }),
+      );
     }
     if (p.kind === "depots")
       return (await this.s.query(cwd, ["depots"])).map((d) =>
@@ -326,14 +327,12 @@ export async function searchChanges(s: Session) {
       String(limit + 1),
       ...(scope ? [scope] : []),
     ]);
-    const choices = rows
-      .slice(0, limit)
-      .map((r) => ({
-        label: "CL " + r.change + "  " + firstLine(r.desc),
-        description: r.user + " · " + r.client,
-        detail: r.desc,
-        id: r.change,
-      }));
+    const choices = rows.slice(0, limit).map((r) => ({
+      label: "CL " + r.change + "  " + firstLine(r.desc),
+      description: r.user + " · " + r.client,
+      detail: r.desc,
+      id: r.change,
+    }));
     if (rows.length > limit)
       choices.push({
         label: "Load older changes…",
