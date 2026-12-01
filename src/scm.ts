@@ -1,7 +1,7 @@
 import * as v from "vscode";
 import * as path from "node:path";
 import { Session, command, revisionUri, firstLine } from "./session";
-import { localSpec } from "./p4";
+import { fileFields, indexed, localSpec } from "./p4";
 import { fileAction, syncLabel } from "./fileStatus";
 import type { Actions } from "./actions";
 
@@ -118,6 +118,20 @@ export class Scm implements v.FileDecorationProvider {
       this.s.query(cwd, ["changes", "-s", "pending", "-c", info.clientName]),
     ]);
     if (seq !== this.sequence || !this.control) return;
+    const shelfIds = pending
+      .filter((c) => c.shelved !== undefined)
+      .map((c) => c.change);
+    const shelves = shelfIds.length
+      ? await this.s
+          .query(cwd, ["-x", "-", "describe", "-s", "-S"], {
+            input: shelfIds.join("\n") + "\n",
+          })
+          .catch((e) => {
+            this.s.output.appendLine("Could not read shelved files: " + e);
+            return [];
+          })
+      : [];
+    if (seq !== this.sequence || !this.control) return;
     const changes = new Map<string, v.SourceControlResourceState[]>();
     const labels = new Map<string, string>([["default", "Default changelist"]]);
     changes.set("default", []);
@@ -130,6 +144,37 @@ export class Scm implements v.FileDecorationProvider {
       changes.set(c.change, []);
     }
     const filesByUri = new Map<string, v.FileDecoration>();
+    for (const shelf of shelves) {
+      const list = changes.get(shelf.change);
+      if (!list) continue;
+      for (const file of indexed(shelf, "depotFile", fileFields)) {
+        const uri = revisionUri(cwd, file.depotFile, "@=" + shelf.change).with({
+          path: "/Shelved" + file.depotFile.slice(1),
+        });
+        const tooltip = "Shelved · " + file.action + " · #" + shelf.change;
+        filesByUri.set(uri.toString(), new v.FileDecoration("S", tooltip));
+        list.push({
+          resourceUri: uri,
+          contextValue: "p4Shelved",
+          decorations: {
+            faded: true,
+            tooltip,
+            strikeThrough: /delete/.test(file.action),
+          },
+          command: command(
+            "changeFileDiff",
+            "Compare shelved file with depot",
+            cwd,
+            shelf.change,
+            "shelved",
+            file,
+            shelf.client,
+            false, // SCM appends preserveFocus to custom command arguments.
+          ),
+        });
+      }
+    }
+    let openedCount = 0;
     for (const r of rows) {
       if (!r.clientFile || !r.action) continue;
       const id = r.change || "default";
@@ -169,6 +214,7 @@ export class Scm implements v.FileDecorationProvider {
         decorations: { tooltip, strikeThrough: deleted },
       });
       changes.set(id, list);
+      openedCount++;
     }
     const changed = [
       ...new Set([...this.files.keys(), ...filesByUri.keys()]),
@@ -181,7 +227,6 @@ export class Scm implements v.FileDecorationProvider {
         g.dispose();
         this.groups.delete(id);
       }
-    let count = 0;
     for (const [id, files] of changes) {
       let group = this.groups.get(id);
       const label = labels.get(id) ?? "#" + id;
@@ -192,9 +237,8 @@ export class Scm implements v.FileDecorationProvider {
       }
       group.label = label;
       group.resourceStates = files;
-      count += files.length;
     }
-    this.control.count = count;
+    this.control.count = openedCount;
     const hasDefault = Boolean(changes.get("default")?.length);
     this.control.inputBox.visible = hasDefault || !!this.control.inputBox.value;
     await v.commands.executeCommand(

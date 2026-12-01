@@ -214,7 +214,14 @@ export function activate(context: v.ExtensionContext) {
               ? ("shelved" as const)
               : ("submitted" as const),
         }
-      : { id: scm.changeId(target), mode: "pending" as const };
+      : {
+          id: scm.changeId(target),
+          mode:
+            target.resourceStates.length > 0 &&
+            target.resourceStates.every((file) => file.contextValue === "p4Shelved")
+              ? ("shelved" as const)
+              : ("pending" as const),
+        };
   reg("reviewDetails", (target: Item | v.SourceControlResourceGroup) => {
     const { id, mode } = targetChange(target);
     return review(s, s.cwd, id, mode);
@@ -224,7 +231,7 @@ export function activate(context: v.ExtensionContext) {
     return openChangeDiff(s, s.cwd, id, mode);
   });
   reg("changeFileDiff", openFileDiff.bind(null, s));
-  reg("shelfWorking", (target: Item) => {
+  reg("shelfWorking", (target: Item | v.SourceControlResourceState) => {
     const args = target.command?.arguments;
     if (args)
       return openFileDiff(s, args[0], args[1], args[2], args[3], args[4], true);

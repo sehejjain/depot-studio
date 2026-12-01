@@ -131,6 +131,7 @@ export async function openFileDiff(
     right,
     path.posix.basename(file.depotFile) +
       " · " +
+      (mode === "shelved" ? "Shelf " : "") +
       change +
       (local ? " ↔ working" : ""),
   );

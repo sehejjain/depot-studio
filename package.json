@@ -2,7 +2,7 @@
   "name": "depot-studio",
   "displayName": "Depot Studio",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.5.0-preview.1",
+  "version": "0.5.0-preview.2",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -679,6 +679,11 @@
         }
       ],
       "scm/resourceState/context": [
+        {
+          "command": "depotStudio.shelfWorking",
+          "when": "scmProvider == depotStudio && scmResourceState == p4Shelved && !listMultiSelection",
+          "group": "1_diff"
+        },
         {
           "command": "depotStudio.diffHave",
           "when": "scmProvider == depotStudio && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection"

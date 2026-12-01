@@ -20,7 +20,9 @@ The extension uses the P4 configuration and tickets available in the command’s
 
 ## Review and submit
 
-Open **Source Control** and select the Perforce repository. Each pending changelist has a group, including empty numbered changes. File badges show edits (M), adds (A), deletes (D), and moves (R). Select a file to see its diff, or hover it to open the working copy or move it to another changelist. The group menu includes **Open Changelist Diff**, **Submit Changelist**, and shelving actions for numbered changes. Use the repository menu to create a changelist or preview offline work.
+Open **Source Control** and select the Perforce repository. Each pending changelist has a group, including empty numbered changes. Working files show edits (M), adds (A), deletes (D), and moves (R). Select a working file to see its diff, or hover it to open the working copy or move it to another changelist. The group menu includes **Open Changelist Diff**, **Submit Changelist**, and shelving actions for numbered changes. Use the repository menu to create a changelist or preview offline work.
+
+Shelved files appear in their numbered changelist with an S badge. If a file is both open and shelved, each version has its own row. Select the shelf row to compare it with its depot base, or choose **Compare Shelf with Working File** from its context menu. The repository badge counts opened files.
 
 When the default changelist contains files, type a description in the Perforce Source Control input and press **Ctrl+Enter** (**Cmd+Enter** on macOS) to submit the default changelist. Confirm the file list before submission. Numbered changelists use their own descriptions.
 

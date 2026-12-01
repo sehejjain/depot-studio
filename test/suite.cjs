@@ -47,6 +47,56 @@ exports.run = async function () {
     categories[1].collapsibleState,
     v.TreeItemCollapsibleState.Expanded,
   );
+  await api.scm.refresh();
+  const group = api.scm.groups.get(cl),
+    def = api.scm.groups.get("default");
+  assert.equal(def.resourceStates.length, 0);
+  assert.ok(group.label.includes(descriptions.shelf.split("\n")[0]));
+  assert.ok(group.label.startsWith("#" + cl));
+  assert.equal(api.scm.changeId(group), cl);
+  const rows = group.resourceStates;
+  assert.deepEqual(
+    rows.map((r) => r.contextValue).sort(),
+    ["p4Opened", "p4Opened", "p4Shelved", "p4Shelved"],
+  );
+  assert.equal(new Set(rows.map((r) => r.resourceUri.toString())).size, 4);
+  const shelfSample = rows.find(
+    (r) =>
+      r.contextValue === "p4Shelved" &&
+      path.posix.basename(r.resourceUri.path) === "sample.txt",
+  );
+  assert.ok(shelfSample);
+  assert.equal(shelfSample.resourceUri.path, "/Shelved/depot/sample.txt");
+  assert.equal(
+    api.scm.provideFileDecoration(shelfSample.resourceUri).badge,
+    "S",
+  );
+  assert.match(shelfSample.decorations.tooltip, /shelved/i);
+  await v.commands.executeCommand(
+    shelfSample.command.command,
+    ...shelfSample.command.arguments,
+    true, // Native SCM appends preserveFocus to custom commands.
+  );
+  const shelfTab = v.window.tabGroups.activeTabGroup.activeTab;
+  const shelfDiff = shelfTab?.input;
+  assert.ok(shelfDiff instanceof v.TabInputTextDiff);
+  assert.deepEqual(
+    [shelfDiff.original, shelfDiff.modified].map(
+      (uri) => JSON.parse(uri.query).version,
+    ),
+    ["#2", "@=" + cl],
+  );
+  assert.equal(
+    (await v.workspace.openTextDocument(shelfDiff.modified)).getText(),
+    "shelved line\nkeep this line\n",
+  );
+  await v.window.tabGroups.close(shelfTab);
+  await v.commands.executeCommand("depotStudio.shelfWorking", shelfSample);
+  const workingTab = v.window.tabGroups.activeTabGroup.activeTab;
+  assert.ok(workingTab.input instanceof v.TabInputTextDiff);
+  assert.equal(workingTab.input.modified.fsPath, file.fsPath);
+  assert.equal(JSON.parse(workingTab.input.original.query).version, "@=" + cl);
+  await v.window.tabGroups.close(workingTab);
   const shelf = (await api.changes.getChildren(categories[0])).find(
     (n) => n.value === cl,
   );
@@ -80,14 +130,6 @@ exports.run = async function () {
   );
   await v.commands.executeCommand("depotStudio.compareChange", shelf);
   assert.ok(!tabs().some((t) => t.input instanceof v.TabInputWebview));
-  await api.scm.refresh();
-  const group = api.scm.groups.get(cl),
-    def = api.scm.groups.get("default");
-  assert.equal(def.resourceStates.length, 0);
-  assert.ok(group.label.includes(descriptions.shelf.split("\n")[0]));
-  assert.ok(group.label.startsWith("#" + cl));
-  assert.equal(api.scm.changeId(group), cl);
-  assert.equal(group.resourceStates.length, 2);
   const control = api.scm.control;
   assert.equal(control.inputBox.visible, false);
   assert.equal(def.hideWhenEmpty, true);
@@ -431,6 +473,30 @@ exports.run = async function () {
     ["reopen", "-c", newId, extra],
     "Move into test change",
   );
+  await api.session.raw(cwd, ["shelve", "-c", newId]);
+  await api.session.raw(cwd, ["reopen", "-c", "default", extra]);
+  await api.scm.refresh();
+  const shelfOnly = api.scm.groups.get(newId);
+  assert.deepEqual(
+    shelfOnly.resourceStates.map((r) => r.contextValue),
+    ["p4Shelved"],
+  );
+  assert.ok(
+    def.resourceStates.some(
+      (r) => r.contextValue === "p4Opened" && r.resourceUri.fsPath === extra,
+    ),
+  );
+  const shelfDetails = await v.commands.executeCommand(
+    "depotStudio.reviewDetails",
+    shelfOnly,
+  );
+  assert.ok(shelfDetails.webview.html.includes("offline.txt"));
+  assert.ok(shelfDetails.webview.html.includes("Diff working"));
+  shelfDetails.dispose();
+  await api.session.raw(cwd, ["shelve", "-d", "-c", newId]);
+  await api.scm.refresh();
+  assert.equal(api.scm.groups.get(newId).resourceStates.length, 0);
+  await api.session.raw(cwd, ["reopen", "-c", newId, extra]);
   await api.actions.perform(cwd, ["submit", "-c", newId], "Submit test change");
   const [submitted] = await api.session.query(cwd, ["describe", "-s", newId]);
   assert.equal(submitted.status, "submitted");
