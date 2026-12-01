@@ -1,18 +1,24 @@
-# Depot Studio
+# P4 Workbench
 
-Depot Studio brings Perforce file history, code review, and workspace operations into VS Code. Select a line to trace its originating changelist, inspect a teammate’s shelf before unshelving it, or compare whole folders in a single editor.
+P4 Workbench brings Perforce file history, code review, and workspace operations into VS Code. Select a line to trace its originating changelist, inspect a teammate’s shelf before unshelving it, or compare whole folders in a single editor.
 
 ## Install and connect
 
 1. Download the VSIX from [GitHub Releases](https://github.com/sehejjain/p4-workbench/releases/latest). Run **Extensions: Install from VSIX…** in VS Code and select the file.
 2. Use VS Code 1.146 or later. Install the [P4 command-line client](https://www.perforce.com/downloads/helix-command-line-client-p4) on the machine running the extension host. In a terminal inside your workspace, check that `p4 info` reports the intended user, client and client root. Use `p4 login` if your server requires a ticket.
-3. Open that folder in VS Code. Open **Source Control** and select **Connect Perforce Workspace** or run **Depot Studio: Connect or Switch Workspace** from the Command Palette. If VS Code cannot find the executable, set **Depot Studio › Executable** to its full path in User Settings.
+3. Open that folder in VS Code. Open **Source Control** and select **Connect Perforce Workspace** or run **P4 Workbench: Connect or Switch Workspace** from the Command Palette. If VS Code cannot find the executable, set **P4 Workbench › Executable** to its full path in User Settings.
 
 The extension uses the P4 configuration and tickets available in the command’s working directory. File commands use the selected file’s directory. The sidebar uses the connection you select. In a multi-root workspace, **Connect or Switch Workspace** changes the sidebar connection. Commands run in trusted workspaces.
 
+### Upgrading from a previous VSIX
+
+Version 0.5.1 uses the extension ID `sehejjain.p4-workbench`. If you installed version 0.5.0 or a preview under `sehejjain.depot-studio`, apply pending changelist drafts or copy their text somewhere safe before switching. Disable the previous extension, install P4 Workbench, and reconnect your workspace. VS Code keeps the two extensions’ drafts and workspace preferences separately. In your settings and custom keybindings, change the prefix `depotStudio.` to `p4Workbench.`.
+
+The earlier P4 Workbench 0.1.0 package used the same extension ID as 0.5.1. Installing 0.5.1 replaces that implementation. Review any custom `perforce.*` settings or keybindings when switching.
+
 ## Open a client from the Workspace Hub
 
-Run **Depot Studio: Open Workspace Hub** from the Command Palette, or expand **Perforce Workspace Hub** in Source Control after connecting. The hub runs `p4 clients -u <user>` for your current Perforce user. You can also launch it from an empty window when your P4 connection is configured from your home directory.
+Run **P4 Workbench: Open Workspace Hub** from the Command Palette, or expand **Perforce Workspace Hub** in Source Control after connecting. The hub runs `p4 clients -u <user>` for your current Perforce user. You can also launch it from an empty window when your P4 connection is configured from your home directory.
 
 Expand a client to search its accessible root and alternate roots for saved `.code-workspace` files. Select a file marked **Open Workspace** to load its folders and settings in a new window. If several files match, each has its own row. If none are found, select the root marked **Open Folder**. Use the refresh icon after creating a workspace file or changing a client.
 
@@ -28,7 +34,7 @@ Only the expanded client is searched. Discovery includes nested folders and skip
 ### Open Time-Lapse
 
 1. Open a Perforce-tracked text file with at least one submitted revision.
-2. Press **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows or Linux. Run **Depot Studio: Open Perforce Time-Lapse**. You can also right-click the file in Explorer and choose **Depot Studio → Open Perforce Time-Lapse**.
+2. Press **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows or Linux. Run **P4 Workbench: Open Perforce Time-Lapse**. You can also right-click the file in Explorer and choose **P4 Workbench → Open Perforce Time-Lapse**.
 3. In **Source Control → Perforce Time-Lapse**, drag the revision slider or use its arrows. The annotated editor follows the selected revision and tracks an unchanged line across insertions and deletions. Select the changelist subject to review the change.
 
 ## Review and submit
@@ -54,7 +60,7 @@ Choose **Open Changelist Details** from a changelist’s context menu for the fu
 - Check out, add, rename opened files, mark for delete, lock, unlock and revert. Inspect who has a file open and whether it is locked. Sync a selected revision or preview workspace sync, reconcile and resolve operations. The preview lets you select affected files.
 - **Open in P4V** uses the optional `p4vc` executable for graphical conflict resolution, image time-lapse, file revision graphs and creating or updating a code review. **Open Perforce Workspace Terminal** opens a terminal in the selected connection directory for additional P4 commands.
 
-Depot Studio has no telemetry or hosted service. Revision text and changelist metadata are read through the configured P4 client. Publishing a changelist or shelf sends the selected work to your Perforce server.
+P4 Workbench has no telemetry or hosted service. Revision text and changelist metadata are read through the configured P4 client. Publishing a changelist or shelf sends the selected work to your Perforce server.
 
 ## Development
 
@@ -66,11 +72,11 @@ npm test
 npm run package
 ```
 
-Press F5 to launch an Extension Development Host. To run the integration suite, put `p4` and `p4d` on PATH, or set `P4_BIN` and `P4D_BIN` to their executable paths. Run `npm run test:integration`. The suite builds a disposable server and client, seeds submitted and shelved revisions, and exercises the extension in an isolated VS Code profile. Set `VSCODE_BIN` to use an existing VS Code executable. Set `STUDIO_VSIX` to test an installed package.
+Press F5 to launch an Extension Development Host. To run the integration suite, put `p4` and `p4d` on PATH, or set `P4_BIN` and `P4D_BIN` to their executable paths. Run `npm run test:integration`. The suite builds a disposable server and client, seeds submitted and shelved revisions, and exercises the extension in an isolated VS Code profile. Set `VSCODE_BIN` to use an existing VS Code executable. Set `P4_WORKBENCH_VSIX` to test an installed package.
 
 ## Release automation
 
-Push a stable tag of the form `vX.Y.Z` at the commit whose `package.json` version is `X.Y.Z`. The **Release extension** workflow tests the VSIX and attaches it to the GitHub release. Two independent jobs publish that same package as `sehejjain.depot-studio` to Visual Studio Marketplace and Open VSX.
+Push a stable tag of the form `vX.Y.Z` at the commit whose `package.json` version is `X.Y.Z`. The **Release extension** workflow tests the VSIX and attaches it to the GitHub release. Two independent jobs publish that same package as `sehejjain.p4-workbench` to Visual Studio Marketplace and Open VSX.
 
 To check an existing tag, open **Actions → Release extension → Run workflow**, select `main`, enter the tag, and leave **publish** unchecked. To publish an existing release after setting up a registry, repeat with **publish** checked. The workflow reuses the VSIX already attached to that GitHub release. If one registry fails, fix its configuration and choose **Re-run failed jobs** on the run. [Release workflow](https://github.com/sehejjain/p4-workbench/actions/workflows/release.yml)
 
@@ -79,11 +85,11 @@ To check an existing tag, open **Actions → Release extension → Run workflow*
 Both registries exchange the workflow’s GitHub identity for short-lived credentials. Use repository owner `sehejjain`, repository `p4-workbench`, and workflow filename `release.yml` in both trust policies. Leave the GitHub environment field empty. This setup requires no stored personal access tokens.
 
 1. **Visual Studio Marketplace.** Sign in to publisher management, select the existing `sehejjain` publisher, and create a **Trusted Publishing** policy with the values above. [Publisher management](https://marketplace.visualstudio.com/manage/publishers/sehejjain) · [Microsoft’s GitHub Actions setup](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#secure-automated-publishing-to-visual-studio-marketplace)
-2. **Open VSX first upload.** Sign in with the publishing account, link the corresponding Eclipse account, and review and accept the Open VSX Publisher Agreement. Download `depot-studio-0.5.0.vsix` from the v0.5.0 GitHub release. Upload that file on the Open VSX **Publish** page. The page creates the `sehejjain` namespace during upload if it is missing. [v0.5.0 release](https://github.com/sehejjain/p4-workbench/releases/tag/v0.5.0) · [Open VSX Publish](https://open-vsx.org/publish) · [Publisher Agreement instructions](https://github.com/eclipse-openvsx/openvsx/wiki/Publishing-Extensions)
-3. **Open VSX automation.** Trusted Publishing requires a published version and verified namespace ownership. If the account is listed as a contributor, claim the `sehejjain` namespace and wait for the owner role. Then open **Settings → Trusted Publishers**, choose `sehejjain.depot-studio`, and register the GitHub Actions workflow. [Claim namespace ownership](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access#how-to-claim-a-namespace) · [Trusted Publishers](https://open-vsx.org/user-settings/trusted-publishers) · [Open VSX prerequisites](https://www.eclipse.org/lists/openvsx/msg00043.html)
+2. **Open VSX first upload.** Sign in with the publishing account, link the corresponding Eclipse account, and review and accept the Open VSX Publisher Agreement. Download `p4-workbench-0.5.1.vsix` from the v0.5.1 GitHub release. Upload that file on the Open VSX **Publish** page. The page creates the `sehejjain` namespace during upload if it is missing. [v0.5.1 release](https://github.com/sehejjain/p4-workbench/releases/tag/v0.5.1) · [Open VSX Publish](https://open-vsx.org/publish) · [Publisher Agreement instructions](https://github.com/eclipse-openvsx/openvsx/wiki/Publishing-Extensions)
+3. **Open VSX automation.** Trusted Publishing requires a published version and verified namespace ownership. If the account is listed as a contributor, claim the `sehejjain` namespace and wait for the owner role. Then open **Settings → Trusted Publishers**, choose `sehejjain.p4-workbench`, and register the GitHub Actions workflow. [Claim namespace ownership](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access#how-to-claim-a-namespace) · [Trusted Publishers](https://open-vsx.org/user-settings/trusted-publishers) · [Open VSX prerequisites](https://www.eclipse.org/lists/openvsx/msg00043.html)
 
 ## Credits
 
 The Workspace Hub uses a native tree so its rows follow the workbench theme and keyboard navigation. Each client shows its name and root, following VS Code’s [Recent workspaces](https://github.com/microsoft/vscode/blob/b02eaa0ea4f0b0150b16488a3e6c291249cb646e/src/vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted.ts#L1116-L1157). Changelist search and specification drafts stay in editor tabs so you can inspect a diff and return to your place, as in VS Code’s [Search Editor](https://code.visualstudio.com/docs/editing/codebasics#_search-editor).
 
-Matt Crouch’s [Perforce for VS Code](https://github.com/mjcrouch/vscode-perforce) continued Stef Levesque’s original extension. Its [changelist specification editor](https://github.com/mjcrouch/vscode-perforce/blob/3cf339afd41d0097972e40e22c00bd10a650d948/src/SpecEditor.ts) inspired Depot Studio’s named form tabs, description selection and explicit Apply action. Depot Studio is an independent implementation. The [P4V release notes](https://help.perforce.com/helix-core/release-notes/current/p4vnotes.txt) and [P4 command reference](https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/commands.html) inform the workflows.
+Matt Crouch’s [Perforce for VS Code](https://github.com/mjcrouch/vscode-perforce) continued Stef Levesque’s original extension. Its [changelist specification editor](https://github.com/mjcrouch/vscode-perforce/blob/3cf339afd41d0097972e40e22c00bd10a650d948/src/SpecEditor.ts) inspired P4 Workbench’s named form tabs, description selection and explicit Apply action. P4 Workbench is an independent implementation. The [P4V release notes](https://help.perforce.com/helix-core/release-notes/current/p4vnotes.txt) and [P4 command reference](https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/commands.html) inform the workflows.

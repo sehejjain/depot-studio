@@ -5,7 +5,7 @@ const v = require("vscode");
 exports.testAnnotation = async function (api, cwd) {
   const file = v.Uri.file(path.join(cwd, "timeouts.ts"));
   const history = api.history;
-  await v.commands.executeCommand("depotStudio.workingAnnotation", file);
+  await v.commands.executeCommand("p4Workbench.workingAnnotation", file);
   const editor = v.window.activeTextEditor;
   const doc = editor.document;
   const exportLines = doc
@@ -23,7 +23,7 @@ exports.testAnnotation = async function (api, cwd) {
   const first = history.originItems();
   assert.equal(
     first[0].command.arguments.at(-2),
-    process.env.STUDIO_TEST_SECOND_CL,
+    process.env.P4_WORKBENCH_TEST_SECOND_CL,
   );
   assert.equal(first[1].label, "teammate");
   assert.equal(
@@ -32,7 +32,7 @@ exports.testAnnotation = async function (api, cwd) {
   );
 
   for (let i = 1; i <= exportLines.length; i++) {
-    await v.commands.executeCommand("depotStudio.nextOriginBlock");
+    await v.commands.executeCommand("p4Workbench.nextOriginBlock");
     const index = i % exportLines.length;
     assert.equal(editor.selection.active.line, exportLines[index]);
     assert.equal(
@@ -47,7 +47,7 @@ exports.testAnnotation = async function (api, cwd) {
   });
   second.selection = new v.Selection(0, 0, 0, 0);
   history.paint(second);
-  assert.equal(history.originItems()[1].label, "studio");
+  assert.equal(history.originItems()[1].label, "workbench");
   assert.equal(editor.selection.active.line, exportLines[0]);
   const last = doc.lineCount - 1;
   second.selection = new v.Selection(last, 0, last, 0);
@@ -55,7 +55,7 @@ exports.testAnnotation = async function (api, cwd) {
   history.nextBlock();
   assert.equal(second.selection.active.line, last);
 
-  await v.commands.executeCommand("depotStudio.workingAnnotation", file);
+  await v.commands.executeCommand("p4Workbench.workingAnnotation", file);
   assert.deepEqual(history.originItems(), []);
   await v.commands.executeCommand("workbench.action.closeActiveEditor");
 };

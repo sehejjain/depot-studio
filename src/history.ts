@@ -126,7 +126,7 @@ export class History
       this.inspecting = inspecting;
       void v.commands.executeCommand(
         "setContext",
-        "depotStudio.inspecting",
+        "p4Workbench.inspecting",
         inspecting,
       );
     }
@@ -702,7 +702,7 @@ export class History
         ? path.dirname(doc.uri.fsPath)
         : revisionData(doc.uri).cwd;
     const card = new v.MarkdownString();
-    card.isTrusted = { enabledCommands: ["depotStudio.review"] };
+    card.isTrusted = { enabledCommands: ["p4Workbench.review"] };
     card
       .appendMarkdown("**")
       .appendText(row.subject || "#" + row.lower)
@@ -714,7 +714,7 @@ export class History
       JSON.stringify([cwd, row.lower, "submitted"]),
     );
     card.appendMarkdown(
-      "[Review #" + row.lower + "](command:depotStudio.review?" + args + ")",
+      "[Review #" + row.lower + "](command:p4Workbench.review?" + args + ")",
     );
     return new v.Hover(card, doc.lineAt(pos.line).range);
   }
@@ -738,7 +738,7 @@ export class History
         ? await this.s.directoryFor(e.document.uri)
         : revisionData(e.document.uri).cwd;
     await v.commands.executeCommand(
-      "depotStudio.review",
+      "p4Workbench.review",
       cwd,
       r.lower,
       "submitted",

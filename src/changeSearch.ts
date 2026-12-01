@@ -78,7 +78,7 @@ export async function searchChanges(s: Session) {
   const info = s.info;
   const media = v.Uri.joinPath(s.state.extensionUri, "media");
   const panel = v.window.createWebviewPanel(
-    "depotStudio.changeSearch",
+    "p4Workbench.changeSearch",
     "Find Changelists",
     v.ViewColumn.Active,
     {

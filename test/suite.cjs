@@ -9,29 +9,35 @@ const {
 } = require("./changes.cjs");
 
 exports.run = async function () {
-  const ext = v.extensions.getExtension("sehejjain.depot-studio");
+  const ext = v.extensions.getExtension("sehejjain.p4-workbench");
   assert.ok(ext, "Packaged extension is discoverable");
-  if (process.env.STUDIO_INSTALLED)
+  assert.equal(ext.packageJSON.displayName, "P4 Workbench");
+  if (process.env.P4_WORKBENCH_INSTALLED)
     assert.ok(ext.extensionPath.includes("extensions"), "Loads installed VSIX");
   const api = await ext.activate();
-  const file = v.Uri.file(process.env.STUDIO_TEST_FILE);
+  const commands = new Set(await v.commands.getCommands(true));
+  for (const contribution of ext.packageJSON.contributes.commands) {
+    assert.ok(contribution.command.startsWith("p4Workbench."));
+    assert.ok(commands.has(contribution.command), contribution.command);
+  }
+  const file = v.Uri.file(process.env.P4_WORKBENCH_TEST_FILE);
   const cwd = path.dirname(file.fsPath),
-    cl = process.env.STUDIO_TEST_CL;
-  const firstCl = process.env.STUDIO_TEST_FIRST_CL;
-  const secondCl = process.env.STUDIO_TEST_SECOND_CL;
+    cl = process.env.P4_WORKBENCH_TEST_CL;
+  const firstCl = process.env.P4_WORKBENCH_TEST_FIRST_CL;
+  const secondCl = process.env.P4_WORKBENCH_TEST_SECOND_CL;
   const token = new v.CancellationTokenSource();
-  await v.commands.executeCommand("depotStudio.connect", cwd);
-  assert.equal(api.session.info.clientName, "studio-test");
+  await v.commands.executeCommand("p4Workbench.connect", cwd);
+  assert.equal(api.session.info.clientName, "workbench-test");
   const sections = ext.packageJSON.contributes.views.scm;
   assert.deepEqual(
     sections.map((v) => v.id),
     [
-      "depotStudio.workspaceHub",
-      "depotStudio.lineOrigin",
-      "depotStudio.timeLapseView",
-      "depotStudio.fileHistory",
-      "depotStudio.changes",
-      "depotStudio.workspace",
+      "p4Workbench.workspaceHub",
+      "p4Workbench.lineOrigin",
+      "p4Workbench.timeLapseView",
+      "p4Workbench.fileHistory",
+      "p4Workbench.changes",
+      "p4Workbench.workspace",
     ],
   );
   const categories = await api.changes.getChildren();
@@ -96,7 +102,7 @@ exports.run = async function () {
     "shelved line\nkeep this line\n",
   );
   await v.window.tabGroups.close(shelfTab);
-  await v.commands.executeCommand("depotStudio.shelfWorking", shelfSample);
+  await v.commands.executeCommand("p4Workbench.shelfWorking", shelfSample);
   const workingTab = v.window.tabGroups.activeTabGroup.activeTab;
   assert.ok(workingTab.input instanceof v.TabInputTextDiff);
   assert.equal(workingTab.input.modified.fsPath, file.fsPath);
@@ -125,7 +131,7 @@ exports.run = async function () {
     ),
   );
   assert.ok(!tabs().some((t) => t.input instanceof v.TabInputWebview));
-  await v.commands.executeCommand("depotStudio.shelfWorking", entry);
+  await v.commands.executeCommand("p4Workbench.shelfWorking", entry);
   assert.ok(
     tabs().some(
       (t) =>
@@ -133,7 +139,7 @@ exports.run = async function () {
         t.input.modified.fsPath === file.fsPath,
     ),
   );
-  await v.commands.executeCommand("depotStudio.compareChange", shelf);
+  await v.commands.executeCommand("p4Workbench.compareChange", shelf);
   assert.ok(!tabs().some((t) => t.input instanceof v.TabInputWebview));
   const control = api.scm.control;
   assert.equal(control.inputBox.visible, false);
@@ -143,7 +149,7 @@ exports.run = async function () {
   assert.equal(api.scm.provideFileDecoration(entry.resourceUri).badge, "M");
   assert.equal(await api.fileSync.update(file), "Synced #2");
   assert.equal(api.fileSync.item.command.arguments[0].fsPath, file.fsPath);
-  assert.equal(control.acceptInputCommand.command, "depotStudio.submitDefault");
+  assert.equal(control.acceptInputCommand.command, "p4Workbench.submitDefault");
   const draft = descriptions.draft;
   control.inputBox.value = draft;
   await api.scm.submitDefault(
@@ -163,7 +169,7 @@ exports.run = async function () {
     "successful submit clears the SCM draft",
   );
   const detailsPanel = await v.commands.executeCommand(
-    "depotStudio.reviewDetails",
+    "p4Workbench.reviewDetails",
     group,
   );
   assert.ok(
@@ -185,11 +191,11 @@ exports.run = async function () {
     branches = roots.find((n) => n.kind === "branches");
   assert.deepEqual(
     (await api.workspace.getChildren(clients)).map((n) => n.value),
-    ["studio-test"],
+    ["workbench-test"],
   );
   assert.deepEqual(
     (await api.workspace.getChildren(branches)).map((n) => n.value),
-    ["studio-mapping"],
+    ["workbench-mapping"],
   );
   await api.session.state.workspaceState.update("allCatalogOwners", true);
   assert.ok(
@@ -222,14 +228,14 @@ exports.run = async function () {
     (await v.workspace.openTextDocument(older.items[0].resourceUri)).getText(),
     "first line\nkeep this line\n",
   );
-  const marked = await v.commands.executeCommand("depotStudio.annotate", file);
+  const marked = await v.commands.executeCommand("p4Workbench.annotate", file);
   assert.equal(marked.lines, 2);
   assert.equal(
     (await v.workspace.openTextDocument(marked.uri)).getText(),
     "second line\nkeep this line\n",
   );
   const raw = await v.commands.executeCommand(
-    "depotStudio.annotateOutput",
+    "p4Workbench.annotateOutput",
     file,
   );
   assert.equal(raw.scheme, "p4-annotate");
@@ -255,7 +261,7 @@ exports.run = async function () {
     e.insert(new v.Position(0, 0), "unsaved local header\n"),
   );
   initialEditor.selection = new v.Selection(2, 0, 2, 0);
-  const time = await v.commands.executeCommand("depotStudio.timeLapse", file);
+  const time = await v.commands.executeCommand("p4Workbench.timeLapse", file);
   assert.equal(time.lines, 2);
   const old = await api.timeLapse.select(1);
   assert.match(
@@ -277,9 +283,9 @@ exports.run = async function () {
     /Document the initial request routes/,
   );
   assert.deepEqual(hover.contents[0].isTrusted.enabledCommands, [
-    "depotStudio.review",
+    "p4Workbench.review",
   ]);
-  await v.commands.executeCommand("depotStudio.closeTimeLapse");
+  await v.commands.executeCommand("p4Workbench.closeTimeLapse");
   await v.window.showTextDocument(file);
   await v.commands.executeCommand("workbench.action.files.revert");
   const annotation = (
@@ -306,8 +312,8 @@ exports.run = async function () {
     { limit: 1, cursor: folderPage.cursor },
     token.token,
   );
-  assert.equal(folderNext.items[0].description, "#" + firstCl + " · studio");
-  await v.commands.executeCommand("depotStudio.workingAnnotation", file);
+  assert.equal(folderNext.items[0].description, "#" + firstCl + " · workbench");
+  await v.commands.executeCommand("p4Workbench.workingAnnotation", file);
   const editor = v.window.activeTextEditor;
   assert.equal(editor.document.uri.toString(), file.toString());
   assert.equal(api.history.attribution.get(file.toString())[0], undefined);
@@ -324,19 +330,19 @@ exports.run = async function () {
   editor.selection = new v.Selection(1, 0, 1, 0);
   const [subject, author, location] = api.history.originItems();
   assert.equal(subject.command.arguments.at(-2), firstCl);
-  assert.equal(author.label, "studio");
+  assert.equal(author.label, "workbench");
   assert.equal(location.label, "Line 2");
   assert.equal(location.description, "Block 1 of 1");
-  await v.commands.executeCommand("depotStudio.p4Annotate", file);
+  await v.commands.executeCommand("p4Workbench.p4Annotate", file);
   assert.ok(api.history.focused.has(file.toString()));
   await editor.edit((builder) =>
     builder.insert(new v.Position(0, 0), "unsaved line\n"),
   );
   assert.equal(api.history.attribution.get(file.toString())[2].lower, firstCl);
   await v.commands.executeCommand("workbench.action.files.revert");
-  await v.commands.executeCommand("depotStudio.p4Annotate", file);
+  await v.commands.executeCommand("p4Workbench.p4Annotate", file);
   assert.equal(api.history.focused.has(file.toString()), false);
-  await v.commands.executeCommand("depotStudio.diffHave", file);
+  await v.commands.executeCommand("p4Workbench.diffHave", file);
   assert.ok(
     v.window.tabGroups.all
       .flatMap((g) => g.tabs)
@@ -347,7 +353,7 @@ exports.run = async function () {
       ),
   );
   const timeouts = v.Uri.file(path.join(cwd, "timeouts.ts"));
-  await v.commands.executeCommand("depotStudio.workingAnnotation", timeouts);
+  await v.commands.executeCommand("p4Workbench.workingAnnotation", timeouts);
   const mixed = v.window.activeTextEditor;
   const bulkLines = mixed.document
     .getText()
@@ -361,8 +367,8 @@ exports.run = async function () {
   api.history.nextBlock();
   assert.equal(mixed.selection.active.line, bulkLines[1]);
   mixed.selection = new v.Selection(0, 0, 0, 0);
-  assert.equal(api.history.originItems()[1].label, "studio");
-  await v.commands.executeCommand("depotStudio.workingAnnotation", timeouts);
+  assert.equal(api.history.originItems()[1].label, "workbench");
+  await v.commands.executeCommand("p4Workbench.workingAnnotation", timeouts);
   const panel = await api.openReview(cwd, cl, "shelved");
   assert.ok(panel.webview.html.includes(descriptions.shelf.split("\n")[0]));
   assert.ok(panel.webview.html.includes(descriptions.shelf.split("\n").at(-1)));
@@ -374,7 +380,7 @@ exports.run = async function () {
     cl,
     "shelved",
     { depotFile: "//depot/sample.txt", rev: "2", action: "edit" },
-    "studio-test",
+    "workbench-test",
   );
   assert.equal(
     (await v.workspace.openTextDocument(r[0])).getText(),
@@ -389,7 +395,7 @@ exports.run = async function () {
     cl,
     "shelved",
     { depotFile: "//depot/new.txt", rev: "1", action: "add" },
-    "studio-test",
+    "workbench-test",
   );
   assert.equal((await v.workspace.openTextDocument(pair[0])).getText(), "");
   assert.equal(
@@ -401,7 +407,7 @@ exports.run = async function () {
     cl,
     "shelved",
     { depotFile: "//depot/sample.txt", rev: "2", action: "edit" },
-    "studio-test",
+    "workbench-test",
     true,
   );
   assert.equal(
@@ -441,7 +447,7 @@ exports.run = async function () {
   const name = "space # %.txt";
   const special = path.join(cwd, name);
   fs.writeFileSync(special, "literal\n");
-  await v.commands.executeCommand("depotStudio.add", v.Uri.file(special));
+  await v.commands.executeCommand("p4Workbench.add", v.Uri.file(special));
   assert.ok(
     (await api.session.query(cwd, ["opened"])).some((r) =>
       r.depotFile.includes("space %23 %25.txt"),
@@ -492,7 +498,7 @@ exports.run = async function () {
     ),
   );
   const shelfDetails = await v.commands.executeCommand(
-    "depotStudio.reviewDetails",
+    "p4Workbench.reviewDetails",
     shelfOnly,
   );
   assert.ok(shelfDetails.webview.html.includes("offline.txt"));
@@ -544,7 +550,7 @@ exports.run = async function () {
         String(n.description).includes("Not synced"),
     ),
   );
-  await v.commands.executeCommand("depotStudio.map");
+  await v.commands.executeCommand("p4Workbench.map");
   for (
     let i = 0;
     i < 40 &&
@@ -563,5 +569,5 @@ exports.run = async function () {
   await require("./annotation.cjs").testAnnotation(api, cwd);
   await require("./workspaceHub.cjs").testWorkspaceHub(api, cwd);
   token.dispose();
-  console.log("Depot Studio extension host checks passed.");
+  console.log("P4 Workbench extension host checks passed.");
 };

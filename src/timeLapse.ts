@@ -47,10 +47,10 @@ export class TimeLapse implements v.WebviewViewProvider {
     if (!result) return;
     await v.commands.executeCommand(
       "setContext",
-      "depotStudio.timeLapseOpen",
+      "p4Workbench.timeLapseOpen",
       true,
     );
-    await v.commands.executeCommand("depotStudio.timeLapseView.focus");
+    await v.commands.executeCommand("p4Workbench.timeLapseView.focus");
     return result;
   }
   async select(rev: number, source?: v.TextEditor) {
@@ -96,7 +96,7 @@ export class TimeLapse implements v.WebviewViewProvider {
     this.file = undefined;
     return v.commands.executeCommand(
       "setContext",
-      "depotStudio.timeLapseOpen",
+      "p4Workbench.timeLapseOpen",
       false,
     );
   }
@@ -135,7 +135,7 @@ export class TimeLapse implements v.WebviewViewProvider {
         else if (message?.type === "select") await this.select(message.rev);
         else if (message?.type === "review" && this.file?.row)
           await v.commands.executeCommand(
-            "depotStudio.review",
+            "p4Workbench.review",
             this.file.cwd,
             this.file.row.change,
             "submitted",

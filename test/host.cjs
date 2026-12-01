@@ -22,7 +22,7 @@ async function main() {
       "--user-data-dir=" + profile,
       "--extensions-dir=" + extensions,
     ];
-    const pkg = process.env.STUDIO_VSIX;
+    const pkg = process.env.P4_WORKBENCH_VSIX;
     let dev = root;
     if (pkg) {
       const [cli, ...cliArgs] =
@@ -37,7 +37,7 @@ async function main() {
       fs.writeFileSync(
         path.join(dev, "package.json"),
         JSON.stringify({
-          name: "studio-test-runner",
+          name: "workbench-test-runner",
           publisher: "local",
           version: "0.0.0",
           engines: { vscode: "*" },
@@ -49,7 +49,7 @@ async function main() {
     fs.writeFileSync(
       path.join(settings, "settings.json"),
       JSON.stringify({
-        "depotStudio.executable": f.exe,
+        "p4Workbench.executable": f.exe,
         "workbench.startupEditor": "none",
         "window.restoreWindows": "none",
       }),
@@ -68,11 +68,11 @@ async function main() {
       ],
       extensionTestsEnv: {
         ...f.env,
-        STUDIO_TEST_CL: f.cl,
-        STUDIO_TEST_FIRST_CL: f.firstCl,
-        STUDIO_TEST_SECOND_CL: f.secondCl,
-        STUDIO_TEST_FILE: f.file,
-        STUDIO_INSTALLED: pkg ? "yes" : "",
+        P4_WORKBENCH_TEST_CL: f.cl,
+        P4_WORKBENCH_TEST_FIRST_CL: f.firstCl,
+        P4_WORKBENCH_TEST_SECOND_CL: f.secondCl,
+        P4_WORKBENCH_TEST_FILE: f.file,
+        P4_WORKBENCH_INSTALLED: pkg ? "yes" : "",
       },
     });
     assert.equal(

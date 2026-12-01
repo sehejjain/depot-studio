@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { changeForm } from "./p4";
 import { Session, command } from "./session";
 
-const language = "depot-changespec";
+const language = "p4-changespec";
 const placeholder = "<enter description here>";
 
 interface Draft {

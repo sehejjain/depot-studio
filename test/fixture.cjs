@@ -43,7 +43,7 @@ function routeTimeouts(bulkTimeout) {
 
 function fixture() {
   const base = fs.realpathSync(
-    fs.mkdtempSync(path.join(os.tmpdir(), "depot-studio-test-")),
+    fs.mkdtempSync(path.join(os.tmpdir(), "p4-workbench-test-")),
   );
   const root = path.join(base, "workspace");
   const server = path.join(base, "server");
@@ -61,11 +61,11 @@ function fixture() {
       quote(server) +
       " -J off -L " +
       quote(path.join(base, "server.log")),
-    P4CLIENT: "studio-test",
-    P4USER: "studio",
+    P4CLIENT: "workbench-test",
+    P4USER: "workbench",
     P4TICKETS: path.join(base, "tickets"),
     P4TRUST: path.join(base, "trust"),
-    P4CONFIG: ".studio-test-config",
+    P4CONFIG: ".workbench-test-config",
     P4ENVIRO: path.join(base, "p4env"),
   };
   delete env.P4PASSWD;
@@ -88,9 +88,9 @@ function fixture() {
   }
   p4(
     ["client", "-i"],
-    "Client: studio-test\nOwner: studio\nRoot: " +
+    "Client: workbench-test\nOwner: workbench\nRoot: " +
       root +
-      "\nView:\n\t//depot/... //studio-test/...\n",
+      "\nView:\n\t//depot/... //workbench-test/...\n",
   );
   const file = path.join(root, "sample.txt");
   const added = path.join(root, "new.txt");
@@ -117,7 +117,7 @@ function fixture() {
   fs.writeFileSync(file, "working line\nkeep this line\n");
   p4(
     ["depot", "-i"],
-    "Depot: product\nOwner: studio\nType: stream\nMap: product/...\nStreamDepth: //product/1\n",
+    "Depot: product\nOwner: workbench\nType: stream\nMap: product/...\nStreamDepth: //product/1\n",
   );
   for (const [name, type, parent] of [
     ["main", "mainline", "none"],
@@ -145,7 +145,7 @@ function fixture() {
       base +
       "\nView:\n\t//depot/... //peer-workspace/...\n",
   );
-  for (const owner of ["studio", "teammate"])
+  for (const owner of ["workbench", "teammate"])
     p4(
       ["-u", owner, "branch", "-i"],
       "Branch: " +

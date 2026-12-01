@@ -69,7 +69,7 @@ export class WorkspaceHub implements v.TreeDataProvider<HubItem>, v.Disposable {
   private controller = new AbortController();
 
   constructor(private readonly session: Session) {
-    this.view = v.window.createTreeView("depotStudio.workspaceHub", {
+    this.view = v.window.createTreeView("p4Workbench.workspaceHub", {
       treeDataProvider: this,
     });
   }

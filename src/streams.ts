@@ -47,7 +47,7 @@ export async function streamMap(s: Session, actions: Actions) {
     );
   }
   const panel = v.window.createWebviewPanel(
-    "depotStudio.streamMap",
+    "p4Workbench.streamMap",
     "Stream map",
     v.ViewColumn.Active,
     {
@@ -66,7 +66,7 @@ export async function streamMap(s: Session, actions: Actions) {
     panel.webview.cspSource +
     ';"><link rel="stylesheet" href="' +
     asset("review.css") +
-    '"></head><body><main><header><div class="mast"><span class="mark" aria-hidden="true">◈</span> Depot Studio / Streams</div><h1>Stream map</h1><p class="meta">' +
+    '"></head><body><main><header><div class="mast"><span class="mark" aria-hidden="true">◈</span> P4 Workbench / Streams</div><h1>Stream map</h1><p class="meta">' +
     rows.length +
     " streams · " +
     esc(s.info.clientName) +
