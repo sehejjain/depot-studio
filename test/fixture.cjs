@@ -90,6 +90,21 @@ function fixture() {
     ]);
     p4(["stream", "-i"], template);
   }
+  p4(
+    ["-u", "teammate", "client", "-i"],
+    "Client: peer-workspace\nOwner: teammate\nRoot: " +
+      base +
+      "\nView:\n\t//depot/... //peer-workspace/...\n",
+  );
+  for (const owner of ["studio", "teammate"])
+    p4(
+      ["-u", owner, "branch", "-i"],
+      "Branch: " +
+        owner +
+        "-mapping\nOwner: " +
+        owner +
+        "\nView:\n\t//depot/main/... //depot/dev/...\n",
+    );
   return {
     root,
     base,

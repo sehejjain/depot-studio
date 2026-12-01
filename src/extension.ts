@@ -1,6 +1,7 @@
 import * as v from "vscode";
 import { compareFolders, folderDiff } from "./folders";
 import { Session } from "./session";
+import { TimeLapse } from "./timeLapse";
 import { History } from "./history";
 import { Views, Item, searchChanges } from "./views";
 import {
@@ -23,6 +24,7 @@ export function activate(context: v.ExtensionContext) {
     actions = new Actions(s),
     scm = new Scm(s),
     fileSync = new FileSync(s);
+  const timeLapse = new TimeLapse(s, h);
   const changes = new Views(s, "changes"),
     workspace = new Views(s, "workspace");
   const status = v.window.createStatusBarItem(v.StatusBarAlignment.Left, 30);
@@ -58,9 +60,17 @@ export function activate(context: v.ExtensionContext) {
     h,
     s.changed,
     scm,
+    v.languages.registerHoverProvider(
+      [{ scheme: "file" }, { scheme: "p4-revision" }],
+      h,
+    ),
     fileSync,
     v.window.registerFileDecorationProvider(scm),
     status,
+    v.window.registerWebviewViewProvider(
+      "depotStudio.timeLapseView",
+      timeLapse,
+    ),
     v.workspace.registerTextDocumentContentProvider("p4-revision", h),
     v.workspace.registerTextDocumentContentProvider("p4-annotate", h),
   );
@@ -69,7 +79,7 @@ export function activate(context: v.ExtensionContext) {
       v.workspace.registerTimelineProvider(
         "depotStudio",
         "Perforce",
-        "file",
+        ["file", "p4-revision", "p4-annotate"],
         h,
       ),
     );
@@ -161,6 +171,7 @@ export function activate(context: v.ExtensionContext) {
     }
     await s.connect(s.cwd);
   });
+  reg("filterOwners", () => workspace.pickOwners());
   reg("more", (view: string, key: string) =>
     (view === "workspace" ? workspace : changes).more(key),
   );
@@ -233,6 +244,12 @@ export function activate(context: v.ExtensionContext) {
   reg("diffHead", (uri?: v.Uri) => h.working("head", uri));
   const resourceUri = (target?: v.Uri | v.SourceControlResourceState) =>
     target && "resourceUri" in target ? target.resourceUri : target;
+  reg("fileTimeline", async (target?: v.Uri | v.SourceControlResourceState) => {
+    const uri = resourceUri(target) ?? v.window.activeTextEditor?.document.uri;
+    if (!uri) throw new Error("Select a Perforce file to open its timeline.");
+    if (!s.cwd) await s.directory();
+    if (s.cwd) return v.commands.executeCommand("files.openTimeline", uri);
+  });
   reg("p4Annotate", (target?: v.Uri | v.SourceControlResourceState) =>
     h.toggleWorking(resourceUri(target), true),
   );
@@ -242,11 +259,14 @@ export function activate(context: v.ExtensionContext) {
   reg("openWorking", (state: v.SourceControlResourceState) =>
     v.window.showTextDocument(state.resourceUri, { preview: true }),
   );
-  reg("workingAnnotation", (uri?: v.Uri) => h.toggleWorking(uri));
+  reg("workingAnnotation", (target?: v.Uri | v.SourceControlResourceState) =>
+    h.toggleWorking(resourceUri(target)),
+  );
   reg("annotate", (uri?: v.Uri) => h.annotate(uri));
-  reg("timeLapse", (uri?: v.Uri) => h.annotate(uri, true));
-  reg("previous", () => h.annotate(undefined, false, -1));
-  reg("next", () => h.annotate(undefined, false, 1));
+  reg("timeLapse", (uri?: v.Uri) => timeLapse.open(uri));
+  reg("closeTimeLapse", () => timeLapse.close());
+  reg("previous", () => timeLapse.step(-1));
+  reg("next", () => timeLapse.step(1));
   reg("origin", () => h.origin());
   reg("copyDepot", async (uri?: v.Uri) => {
     const { depot, rev } = await h.file(uri);
@@ -421,6 +441,7 @@ export function activate(context: v.ExtensionContext) {
     session: s,
     fileSync,
     history: h,
+    timeLapse,
     changes,
     workspace,
     actions,

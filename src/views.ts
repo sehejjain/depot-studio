@@ -46,6 +46,28 @@ export class Views implements v.TreeDataProvider<Item> {
     private s: Session,
     private view: "changes" | "workspace",
   ) {}
+  get allOwners() {
+    return this.s.state.workspaceState.get("allCatalogOwners", false);
+  }
+  async pickOwners() {
+    const selected = await v.window.showQuickPick(
+      [
+        { label: "Only mine", description: this.s.info.userName, all: false },
+        { label: "All owners", all: true },
+      ],
+      {
+        title: "Workspaces and branch mappings",
+        placeHolder: "Choose which owners to show",
+      },
+    );
+    if (selected) {
+      await this.s.state.workspaceState.update(
+        "allCatalogOwners",
+        selected.all,
+      );
+      this.clear();
+    }
+  }
   getTreeItem(n: Item) {
     return n;
   }
@@ -91,9 +113,21 @@ export class Views implements v.TreeDataProvider<Item> {
           "Includes unsynced",
         ),
         item("Depots", "depots", "", "database"),
-        item("Client workspaces", "clients", "", "server"),
+        item(
+          "Client workspaces",
+          "clients",
+          "",
+          "server",
+          this.allOwners ? "All owners" : info.userName,
+        ),
         item("Streams", "streams", "", "git-branch"),
-        item("Branch mappings", "branches", "", "git-pull-request"),
+        item(
+          "Branch mappings",
+          "branches",
+          "",
+          "git-pull-request",
+          this.allOwners ? "All owners" : info.userName,
+        ),
         item("Labels", "labels", "", "tag"),
         item("Jobs", "jobs", "", "issues"),
       ];
@@ -225,7 +259,16 @@ export class Views implements v.TreeDataProvider<Item> {
     if (catalogs[p.kind]) {
       const [cmd, field, type, icon] = catalogs[p.kind];
       return page(
-        (await this.s.query(cwd, [cmd, "-m", String(limit + 1)]))
+        (
+          await this.s.query(cwd, [
+            cmd,
+            ...(!this.allOwners && (cmd === "clients" || cmd === "branches")
+              ? ["-u", info.userName]
+              : []),
+            "-m",
+            String(limit + 1),
+          ])
+        )
           .filter((r) => r[field])
           .map((r) => {
             const n = item(
