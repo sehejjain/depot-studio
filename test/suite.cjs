@@ -25,6 +25,10 @@ exports.run = async function () {
     categories.map((c) => c.kind),
     ["shelved", "submitted"],
   );
+  assert.equal(
+    categories[1].collapsibleState,
+    v.TreeItemCollapsibleState.Expanded,
+  );
   const shelf = (await api.changes.getChildren(categories[0])).find(
     (n) => n.value === cl,
   );
@@ -65,7 +69,13 @@ exports.run = async function () {
   assert.equal(api.scm.changeId(group), cl);
   assert.equal(group.resourceStates.length, 2);
   const control = api.scm.control;
-  assert.equal(control.inputBox.visible, true);
+  assert.equal(control.inputBox.visible, false);
+  assert.equal(def.hideWhenEmpty, true);
+  assert.equal(api.scm.provideFileDecoration(file).badge, "M");
+  assert.match(api.scm.provideFileDecoration(file).tooltip, /Synced #2/);
+  assert.equal(api.scm.provideFileDecoration(entry.resourceUri).badge, "M");
+  assert.equal(await api.fileSync.update(file), "Synced #2");
+  assert.equal(api.fileSync.item.command.arguments[0].fsPath, file.fsPath);
   assert.equal(control.acceptInputCommand.command, "depotStudio.submitDefault");
   const draft = "Default change description";
   control.inputBox.value = draft;
@@ -125,6 +135,17 @@ exports.run = async function () {
     (await v.workspace.openTextDocument(marked.uri)).getText(),
     "second line\nkeep this line\n",
   );
+  const raw = await v.commands.executeCommand(
+    "depotStudio.annotateOutput",
+    file,
+  );
+  assert.equal(raw.scheme, "p4-annotate");
+  assert.equal(
+    (await v.workspace.openTextDocument(raw)).getText(),
+    (
+      await api.session.raw(cwd, ["annotate", "-u", "//depot/sample.txt#2"])
+    ).trimEnd() + "\n",
+  );
   const annotation = (
     await api.session.query(cwd, [
       "annotate",
@@ -155,12 +176,15 @@ exports.run = async function () {
   assert.equal(editor.document.uri.toString(), file.toString());
   assert.equal(api.history.attribution.get(file.toString())[0], undefined);
   assert.equal(api.history.attribution.get(file.toString())[1].lower, "1");
+  await v.commands.executeCommand("depotStudio.p4Annotate", file);
+  assert.ok(api.history.focused.has(file.toString()));
   await editor.edit((builder) =>
     builder.insert(new v.Position(0, 0), "unsaved line\n"),
   );
   assert.equal(api.history.attribution.get(file.toString())[2].lower, "1");
   await v.commands.executeCommand("workbench.action.files.revert");
-  await v.commands.executeCommand("depotStudio.workingAnnotation", file);
+  await v.commands.executeCommand("depotStudio.p4Annotate", file);
+  assert.equal(api.history.focused.has(file.toString()), false);
   await v.commands.executeCommand("depotStudio.diffHave", file);
   assert.ok(
     v.window.tabGroups.all
@@ -254,6 +278,10 @@ exports.run = async function () {
       r.depotFile.includes("space %23 %25.txt"),
     ),
   );
+  await api.scm.refresh();
+  assert.equal(control.inputBox.visible, true);
+  assert.equal(api.scm.provideFileDecoration(v.Uri.file(special)).badge, "A");
+  assert.equal(await api.fileSync.update(v.Uri.file(special)), "Pending add");
   const streams = await api.workspace.getChildren(
     roots.find((n) => n.kind === "streams"),
   );

@@ -60,3 +60,43 @@ test("line annotations follow insertions, replacements, deletions and unsaved ed
   const changed = ["start", ...old.slice(2, 1198), "end"];
   assert.equal(lineMap(old, changed)[1], 2);
 });
+
+const {
+  fileAction,
+  syncLabel,
+  syncSummary,
+  syncTarget,
+} = require("../src/fileStatus.ts");
+
+test("maps opened actions and have/head revisions to native file states", () => {
+  assert.equal(fileAction("move/add").badge, "R");
+  assert.equal(fileAction("constructor"), undefined);
+  assert.equal(syncLabel({ action: "add" }), "Pending add");
+  assert.equal(syncLabel({}), undefined);
+  assert.equal(syncLabel({ haveRev: "2", headRev: "3" }), "#2 → #3");
+  assert.equal(syncLabel({ headRev: "3" }), "Not synced · head #3");
+  assert.equal(
+    syncLabel({ headRev: "3", headAction: "delete" }),
+    "Deleted at #3",
+  );
+  assert.equal(
+    syncLabel({ haveRev: "1", headRev: "3", headAction: "move/delete" }),
+    "#1 → deleted #3",
+  );
+});
+
+test("syncs the reviewed revision and removes files marked deleted by sync -n", () => {
+  const rows = ["added", "updated", "deleted"].map((action) => ({
+    action,
+    rev: "2",
+    depotFile: "//depot/file",
+  }));
+  assert.equal(syncTarget(rows[1]), "//depot/file#2");
+  assert.equal(syncTarget(rows[2]), "//depot/file#none");
+  assert.throws(() => syncTarget({ depotFile: "//depot/file" }), /incomplete/);
+  assert.equal(
+    syncSummary(rows, false),
+    "1 to add · 1 to update · 1 to remove",
+  );
+  assert.match(syncSummary(rows, true), /First 3 files/);
+});

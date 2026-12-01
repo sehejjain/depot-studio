@@ -30,6 +30,13 @@ export class History
       margin: "0 1.5em 0 0",
     },
   });
+  private readonly inlineMark = v.window.createTextEditorDecorationType({
+    after: {
+      color: new v.ThemeColor("editorCodeLens.foreground"),
+      margin: "0 0 0 3ch",
+    },
+  });
+  private readonly focused = new Set<string>();
   private readonly attribution = new Map<string, Array<Row | undefined>>();
   private readonly workingCopies = new Map<string, Row[]>();
   constructor(private readonly s: Session) {}
@@ -37,16 +44,17 @@ export class History
     this.snapshots.dispose();
     this.events.dispose();
     this.marks.dispose();
+    this.inlineMark.dispose();
     this.attribution.clear();
     this.workingCopies.clear();
   }
 
   refresh() {
-    for (const editor of v.window.visibleTextEditors)
-      if (this.workingCopies.has(editor.document.uri.toString()))
-        editor.setDecorations(this.marks, []);
-    for (const key of this.workingCopies.keys()) this.attribution.delete(key);
-    this.workingCopies.clear();
+    for (const key of this.workingCopies.keys()) {
+      void this.loadWorking(v.Uri.parse(key)).catch((e) =>
+        this.s.output.appendLine(String(e)),
+      );
+    }
     this.events.fire(undefined);
     for (const doc of v.workspace.textDocuments)
       if (
@@ -70,6 +78,13 @@ export class History
         throw new Error(
           "The selected revision is a binary file. Use a binary viewer for this file type.",
         );
+      if (uri.scheme === "p4-annotate") {
+        if (!/^#\d+$/.test(version))
+          throw new Error("Choose a submitted revision to annotate.");
+        return await this.s.raw(cwd, ["annotate", "-u", depot + version], {
+          signal: cancel.signal,
+        });
+      }
       return await this.s.raw(cwd, ["print", "-q", depot + version], {
         signal: cancel.signal,
       });
@@ -250,15 +265,13 @@ export class History
     for (;;) {
       const rows = await this.list(cwd, depot + cursor, 101);
       if (!rows.length) throw new Error("No revisions are available.");
-      const items = rows
-        .slice(0, 100)
-        .map((r) => ({
-          label: "#" + r.rev + "  " + firstLine(r.desc),
-          description: "CL " + r.change + " · " + r.user,
-          detail:
-            new Date(Number(r.time) * 1000).toLocaleString() + " · " + r.action,
-          row: r,
-        }));
+      const items = rows.slice(0, 100).map((r) => ({
+        label: "#" + r.rev + "  " + firstLine(r.desc),
+        description: "CL " + r.change + " · " + r.user,
+        detail:
+          new Date(Number(r.time) * 1000).toLocaleString() + " · " + r.action,
+        row: r,
+      }));
       const more = {
         label: "$(chevron-down) Older revisions…",
         description: "",
@@ -312,6 +325,22 @@ export class History
       path.basename(local.fsPath) + " · " + which + " ↔ working",
     );
   }
+  async rawAnnotation(uri?: v.Uri) {
+    const { cwd, depot, rev } = await this.file(uri);
+    if (!Number(rev))
+      throw new Error("Select a submitted revision to annotate.");
+    const source = revisionUri(cwd, depot, "#" + rev);
+    const doc = await v.workspace.openTextDocument(
+      source.with({ scheme: "p4-annotate", path: source.path + ".annotate" }),
+    );
+    await v.window.showTextDocument(doc, { preview: true });
+    return doc.uri;
+  }
+  private async origins(cwd: string, depot: string, rev: string) {
+    return (
+      await this.s.query(cwd, ["annotate", "-I", "-c", "-u", depot + "#" + rev])
+    ).filter((r) => r.lower && r.data !== undefined);
+  }
   async annotate(uri?: v.Uri, select = false, step = 0) {
     const f = await this.file(uri);
     let rev = f.rev;
@@ -331,46 +360,89 @@ export class History
       throw new Error("Select a submitted file revision to annotate.");
     const snapshot = revisionUri(f.cwd, f.depot, "#" + rev);
     const doc = await v.workspace.openTextDocument(snapshot);
-    const rows = (
-      await this.s.query(f.cwd, [
-        "annotate",
-        "-I",
-        "-c",
-        "-u",
-        f.depot + "#" + rev,
-      ])
-    ).filter((r) => r.lower && r.data !== undefined);
+    const rows = await this.origins(f.cwd, f.depot, rev);
+    this.focused.delete(snapshot.toString());
     const editor = await v.window.showTextDocument(doc, { preview: true });
     this.attribution.set(snapshot.toString(), rows);
     this.paint(editor);
     return { uri: snapshot, lines: rows.length };
   }
-  async toggleWorking(uri?: v.Uri) {
+  async toggleWorking(uri?: v.Uri, focused = false) {
     const local = await this.s.currentFile(uri);
     const editor = await v.window.showTextDocument(local);
     const key = local.toString();
-    if (this.workingCopies.delete(key)) {
+    if (this.workingCopies.has(key) && this.focused.has(key) === focused) {
+      this.workingCopies.delete(key);
+      this.focused.delete(key);
       this.attribution.delete(key);
       editor.setDecorations(this.marks, []);
+      editor.setDecorations(this.inlineMark, []);
       return;
     }
-    const cwd = await this.s.directoryFor(local);
-    const [file] = await this.s.query(cwd, ["fstat", localSpec(local.fsPath)]);
-    if (!Number(file?.haveRev))
-      throw new Error(
-        "Sync a submitted revision before annotating the working file.",
-      );
-    const rows = (
-      await this.s.query(cwd, [
-        "annotate",
-        "-I",
-        "-c",
-        "-u",
-        file.depotFile + "#" + file.haveRev,
-      ])
-    ).filter((r) => r.lower && r.data !== undefined);
-    this.workingCopies.set(key, rows);
-    this.paint(editor);
+    if (focused) this.focused.add(key);
+    else this.focused.delete(key);
+    if (!this.workingCopies.has(key)) await this.loadWorking(local);
+    else this.paint(editor);
+  }
+  private async loadWorking(local: v.Uri) {
+    const key = local.toString();
+    const pending: Row[] = [];
+    this.workingCopies.set(key, pending);
+    try {
+      const cwd = await this.s.directoryFor(local);
+      const [file] = await this.s.query(cwd, [
+        "fstat",
+        "-T",
+        "depotFile,haveRev,headType",
+        localSpec(local.fsPath),
+      ]);
+      if (!Number(file?.haveRev))
+        throw new Error(
+          "Sync a submitted revision before annotating the working file.",
+        );
+      if (!/^(text|unicode|utf\d+)/.test(file.headType))
+        throw new Error("Choose a text file to annotate.");
+      const rows = await this.origins(cwd, file.depotFile, file.haveRev);
+      if (this.workingCopies.get(key) !== pending) return;
+      this.workingCopies.set(key, rows);
+    } catch (e) {
+      if (this.workingCopies.get(key) !== pending) return;
+      this.workingCopies.delete(key);
+      this.focused.delete(key);
+      this.attribution.delete(key);
+      for (const editor of v.window.visibleTextEditors)
+        if (editor.document.uri.toString() === key) {
+          editor.setDecorations(this.marks, []);
+          editor.setDecorations(this.inlineMark, []);
+        }
+      throw e;
+    }
+    for (const editor of v.window.visibleTextEditors)
+      if (editor.document.uri.toString() === key) this.paint(editor);
+  }
+  selection(editor: v.TextEditor) {
+    const key = editor.document.uri.toString();
+    if (!this.focused.has(key)) return;
+    const index = editor.selection.active.line;
+    const row = this.attribution.get(key)?.[index];
+    const line = editor.document.lineAt(index);
+    editor.setDecorations(this.inlineMark, [
+      {
+        range: line.range,
+        hoverMessage: new v.MarkdownString().appendText(
+          row
+            ? [row.user, "CL " + row.lower, row.time, row.depotFile0]
+                .filter(Boolean)
+                .join(" · ")
+            : "No submitted attribution for this working line.",
+        ),
+        renderOptions: {
+          after: {
+            contentText: row ? row.user + " · CL " + row.lower : "Working copy",
+          },
+        },
+      },
+    ]);
   }
   paint(editor: v.TextEditor) {
     const key = editor.document.uri.toString();
@@ -391,6 +463,12 @@ export class History
     }
     const rows = this.attribution.get(editor.document.uri.toString());
     if (!rows) return;
+    if (this.focused.has(key)) {
+      editor.setDecorations(this.marks, []);
+      this.selection(editor);
+      return;
+    }
+    editor.setDecorations(this.inlineMark, []);
     editor.setDecorations(
       this.marks,
       rows.slice(0, editor.document.lineCount).map((r, i) => ({
@@ -417,6 +495,7 @@ export class History
     );
   }
   forget(doc: v.TextDocument) {
+    this.focused.delete(doc.uri.toString());
     this.attribution.delete(doc.uri.toString());
     this.workingCopies.delete(doc.uri.toString());
   }

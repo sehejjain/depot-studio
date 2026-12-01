@@ -2,9 +2,25 @@ import * as v from "vscode";
 import * as path from "node:path";
 import { Session, command, revisionUri, firstLine } from "./session";
 import { localSpec } from "./p4";
+import { fileAction, syncLabel } from "./fileStatus";
 import type { Actions } from "./actions";
 
-export class Scm {
+export class Scm implements v.FileDecorationProvider {
+  private files = new Map<string, v.FileDecoration>();
+  private readonly decorations = new v.EventEmitter<v.Uri[] | undefined>();
+  readonly onDidChangeFileDecorations = this.decorations.event;
+  provideFileDecoration(uri: v.Uri) {
+    if (uri.scheme === "p4-change-file") {
+      const a = fileAction(uri.query);
+      if (a)
+        return new v.FileDecoration(
+          a.badge,
+          uri.query,
+          new v.ThemeColor("gitDecoration." + a.color + "ResourceForeground"),
+        );
+    }
+    return this.files.get(uri.toString());
+  }
   private control?: v.SourceControl;
   private groups = new Map<string, v.SourceControlResourceGroup>();
   private identity = "";
@@ -36,8 +52,12 @@ export class Scm {
     this.submitting.add(control);
     try {
       const ok = await actions.change("submit", "default", draft);
-      if (ok && control === this.control && control.inputBox.value === draft)
+      if (ok && control === this.control && control.inputBox.value === draft) {
         control.inputBox.value = "";
+        control.inputBox.visible = Boolean(
+          this.groups.get("default")?.resourceStates.length,
+        );
+      }
     } finally {
       this.submitting.delete(control);
     }
@@ -50,6 +70,8 @@ export class Scm {
       if (this.control)
         this.drafts.set(this.identity, this.control.inputBox.value);
       this.control?.dispose();
+      this.files.clear();
+      this.decorations.fire(undefined);
       this.groups.clear();
       this.identity = cwd + "|" + info.clientName;
       this.control = v.scm.createSourceControl(
@@ -57,7 +79,8 @@ export class Scm {
         "Perforce · " + info.clientName,
         v.Uri.file(info.clientRoot),
       );
-      this.control.inputBox.placeholder = "Describe the default changelist";
+      this.control.inputBox.placeholder =
+        "Default changelist description ({0} to submit)";
       this.control.inputBox.value = this.drafts.get(this.identity) ?? "";
       this.control.acceptInputCommand = command(
         "submitDefault",
@@ -89,7 +112,7 @@ export class Scm {
         "fstat",
         "-Ro",
         "-T",
-        "depotFile,clientFile,change,action,haveRev",
+        "depotFile,clientFile,change,action,haveRev,headRev,headAction",
         "//" + info.clientName + "/...",
       ]),
       this.s.query(cwd, ["changes", "-s", "pending", "-c", info.clientName]),
@@ -102,14 +125,30 @@ export class Scm {
       if (!c.change) continue;
       labels.set(
         c.change,
-        ["CL " + c.change, firstLine(c.desc)].filter(Boolean).join(" · "),
+        [firstLine(c.desc), "CL " + c.change].filter(Boolean).join(" · "),
       );
       changes.set(c.change, []);
     }
+    const filesByUri = new Map<string, v.FileDecoration>();
     for (const r of rows) {
       if (!r.clientFile || !r.action) continue;
       const id = r.change || "default";
       const uri = v.Uri.file(r.clientFile);
+      const action = fileAction(r.action);
+      const tooltip = [action?.label ?? r.action, syncLabel(r)]
+        .filter(Boolean)
+        .join(" · ");
+      if (action)
+        filesByUri.set(
+          uri.toString(),
+          new v.FileDecoration(
+            action.badge,
+            tooltip,
+            new v.ThemeColor(
+              "gitDecoration." + action.color + "ResourceForeground",
+            ),
+          ),
+        );
       const list = changes.get(id) || [];
       const deleted = /delete/.test(r.action);
       const diff = deleted
@@ -125,12 +164,18 @@ export class Scm {
         : command("diffHave", "Compare with synced revision", uri);
       list.push({
         resourceUri: uri,
-        contextValue: "p4Opened",
+        contextValue: deleted ? "p4Deleted" : "p4Opened",
         command: diff,
-        decorations: { tooltip: r.action, strikeThrough: deleted },
+        decorations: { tooltip, strikeThrough: deleted },
       });
       changes.set(id, list);
     }
+    const changed = [
+      ...new Set([...this.files.keys(), ...filesByUri.keys()]),
+    ].filter((k) => this.files.get(k)?.tooltip !== filesByUri.get(k)?.tooltip);
+    this.files = filesByUri;
+    if (changed.length)
+      this.decorations.fire(changed.map((k) => v.Uri.parse(k)));
     for (const [id, g] of this.groups)
       if (!changes.has(id)) {
         g.dispose();
@@ -142,7 +187,7 @@ export class Scm {
       const label = labels.get(id) ?? "CL " + id;
       if (!group) {
         group = this.control.createResourceGroup("cl-" + id, label);
-        group.hideWhenEmpty = false;
+        group.hideWhenEmpty = id === "default";
         this.groups.set(id, group);
       }
       group.label = label;
@@ -150,9 +195,17 @@ export class Scm {
       count += files.length;
     }
     this.control.count = count;
+    const hasDefault = Boolean(changes.get("default")?.length);
+    this.control.inputBox.visible = hasDefault || !!this.control.inputBox.value;
+    await v.commands.executeCommand(
+      "setContext",
+      "depotStudio.hasDefaultFiles",
+      hasDefault,
+    );
   }
   dispose() {
     this.sequence++;
+    this.decorations.dispose();
     this.control?.dispose();
   }
 }

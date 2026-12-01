@@ -1,6 +1,7 @@
 import * as v from "vscode";
 import * as path from "node:path";
 import { Session, firstLine } from "./session";
+import { syncSummary, syncTarget } from "./fileStatus";
 import { localSpec, changeForm } from "./p4";
 import type { Item } from "./views";
 
@@ -277,31 +278,65 @@ export class Actions {
         ? await this.s.directoryFor(uri)
         : await this.s.directory();
     if (!cwd) return;
-    const scope =
-      uri?.scheme === "file" && uri.fsPath !== cwd
-        ? localSpec(uri.fsPath)
+    const fileTarget = uri?.scheme === "file" && uri.fsPath !== cwd;
+    const scope = fileTarget
+      ? localSpec(uri.fsPath)
+      : operation === "sync" && uri?.scheme !== "file"
+        ? "//" + this.s.info.clientName + "/..."
         : localSpec(cwd) + path.sep + "...";
-    const output = await this.s.query(cwd, [operation, "-n", scope]);
-    const rows = output.filter(
-      (r) => r.depotFile || r.clientFile || r.fromFile || r.data,
+    const output = await this.s.query(cwd, [
+      operation,
+      "-n",
+      ...(operation === "sync" ? ["-m", "501"] : []),
+      scope,
+    ]);
+    const candidates = output.filter(
+      (r) =>
+        r.depotFile ||
+        r.clientFile ||
+        r.fromFile ||
+        (operation !== "sync" && r.data),
     );
+    const limited = operation === "sync" && candidates.length > 500;
+    const rows = limited ? candidates.slice(0, 500) : candidates;
     if (!rows.length) {
-      void v.window.showInformationMessage("No files to " + operation + ".");
+      void v.window.showInformationMessage(
+        operation === "sync"
+          ? "P4 reports no incoming revisions for this scope."
+          : "No files to " + operation + ".",
+      );
       return;
     }
     const choices = rows.map((r) => ({
-      label: r.depotFile || r.clientFile || r.fromFile || r.data,
-      description: r.action || r.resolveType || "",
+      label:
+        operation === "sync"
+          ? path.posix.basename(r.depotFile || r.clientFile)
+          : r.depotFile || r.clientFile || r.fromFile || r.data,
+      description: [r.action || r.resolveType, r.rev ? "#" + r.rev : ""]
+        .filter(Boolean)
+        .join(" · "),
+      detail: operation === "sync" ? r.depotFile : undefined,
       picked: true,
+      localPath: r.clientFile,
       spec:
-        r.depotFile ||
-        (r.clientFile && !r.clientFile.startsWith("//")
-          ? localSpec(r.clientFile)
-          : r.clientFile),
+        operation === "sync"
+          ? syncTarget(r)
+          : r.depotFile ||
+            (r.clientFile && !r.clientFile.startsWith("//")
+              ? localSpec(r.clientFile)
+              : r.clientFile),
     }));
     const selected = await v.window.showQuickPick(choices, {
       canPickMany: true,
-      title: "Preview " + operation + " · select files to apply",
+      title:
+        operation === "sync"
+          ? "Incoming revisions · " + syncSummary(rows, limited)
+          : "Preview " + operation + " · select files to apply",
+      placeHolder:
+        operation === "sync"
+          ? "Select files to sync to the listed revisions"
+          : undefined,
+      matchOnDetail: true,
       matchOnDescription: true,
     });
     if (!selected?.length) return;
@@ -332,27 +367,44 @@ export class Actions {
         : undefined;
     if (operation === "resolve" && !flag) return;
     if (
-      (operation === "resolve" || operation === "sync") &&
-      v.workspace.textDocuments.some(
-        (d) =>
-          d.isDirty &&
-          d.uri.scheme === "file" &&
-          v.workspace.getWorkspaceFolder(d.uri) ===
-            v.workspace.getWorkspaceFolder(v.Uri.file(cwd)),
-      )
-    )
-      throw new Error("Save workspace editors before changing files on disk.");
-    if (
-      await confirm(
-        "Apply " + operation + " to " + specs.length + " files?",
+      !(await confirm(
+        "Apply " +
+          operation +
+          " to " +
+          specs.length +
+          (specs.length === 1 ? " file?" : " files?"),
         specs.slice(0, 20).join("\n"),
-      )
+      ))
     )
-      await this.perform(
-        cwd,
-        [operation, ...(flag ? [flag] : []), ...specs],
-        "Perforce · " + operation,
+      return;
+    if (operation !== "reconcile") {
+      const paths = new Set(
+        selected.map((row) =>
+          row.localPath &&
+          path.isAbsolute(row.localPath) &&
+          !row.localPath.startsWith("//")
+            ? v.Uri.file(row.localPath).toString()
+            : undefined,
+        ),
       );
+      const dirty = v.workspace.textDocuments.find(
+        (doc) =>
+          doc.isDirty &&
+          doc.uri.scheme === "file" &&
+          (paths.has(doc.uri.toString()) || paths.has(undefined)),
+      );
+      if (dirty)
+        throw new Error(
+          "Save or discard unsaved changes before updating " +
+            path.basename(dirty.uri.fsPath) +
+            ".",
+        );
+    }
+    await this.perform(
+      cwd,
+      [operation, ...(flag ? [flag] : []), ...specs],
+      "Perforce · " + operation,
+    );
   }
   async spec(type: string, id: string, cwd: string) {
     if (
