@@ -2,7 +2,7 @@
   "name": "p4-workbench",
   "displayName": "P4 Workbench",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.6.0-preview.1",
+  "version": "0.6.0",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
