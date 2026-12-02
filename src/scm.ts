@@ -132,6 +132,14 @@ export class Scm implements v.FileDecorationProvider {
           })
       : [];
     if (seq !== this.sequence || !this.control) return;
+    const ownedShelves = new Set(
+      shelves
+        .filter(
+          (shelf) =>
+            shelf.user === info.userName && shelf.client === info.clientName,
+        )
+        .map((shelf) => shelf.change),
+    );
     const changes = new Map<string, v.SourceControlResourceState[]>();
     const labels = new Map<string, string>([["default", "Default changelist"]]);
     changes.set("default", []);
@@ -234,6 +242,7 @@ export class Scm implements v.FileDecorationProvider {
         this.groups.set(id, group);
       }
       group.label = label;
+      group.contextValue = ownedShelves.has(id) ? "p4OwnedShelf" : undefined;
       group.resourceStates = files;
     }
     this.control.count = openedCount;

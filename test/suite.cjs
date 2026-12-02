@@ -488,6 +488,7 @@ exports.run = async function () {
   await api.session.raw(cwd, ["reopen", "-c", "default", extra]);
   await api.scm.refresh();
   const shelfOnly = api.scm.groups.get(newId);
+  assert.equal(shelfOnly.contextValue, "p4OwnedShelf");
   assert.deepEqual(
     shelfOnly.resourceStates.map((r) => r.contextValue),
     ["p4Shelved"],
@@ -507,6 +508,7 @@ exports.run = async function () {
   await api.session.raw(cwd, ["shelve", "-d", "-c", newId]);
   await api.scm.refresh();
   assert.equal(api.scm.groups.get(newId).resourceStates.length, 0);
+  assert.equal(api.scm.groups.get(newId).contextValue, undefined);
   await api.session.raw(cwd, ["delete", "-c", newId, timeouts.fsPath]);
   await api.session.raw(cwd, ["shelve", "-c", newId, timeouts.fsPath]);
   await api.session.raw(cwd, ["revert", "-c", newId, timeouts.fsPath]);
@@ -570,8 +572,11 @@ exports.run = async function () {
   await require("./workspaceHub.cjs").testWorkspaceHub(api, cwd);
   await require("./branchSpec.cjs").testBranchSpec(api, cwd);
   await require("./branchFlow.cjs").testBranchFlow(api, cwd);
+  await require("./reviewContext.cjs").checkReviewContext(api, cwd);
   await require("./integrations.cjs").checkIntegrations(api, file);
   await require("./stageIntegration.cjs").testStageIntegration(api, cwd);
+  await require("./lineContext.cjs").testLineContext(api, cwd);
+  await require("./shelfReview.cjs").checkShelfReview(api, file);
   token.dispose();
   console.log("P4 Workbench extension host checks passed.");
 };

@@ -20,6 +20,7 @@ import { WorkspaceHub } from "./workspaceHub";
 import { streamMap } from "./streams";
 import { openIntegrationHistory } from "./integrations";
 import { stageIntegration } from "./stageIntegration";
+import { ReviewContext } from "./reviewContext";
 import { localSpec, run, type Row } from "./p4";
 
 export function activate(context: v.ExtensionContext) {
@@ -33,6 +34,7 @@ export function activate(context: v.ExtensionContext) {
     fileSync = new FileSync(s);
   const timeLapse = new TimeLapse(s, h);
   const fileHistory = new FileHistory(s, h);
+  const reviewContext = new ReviewContext(s, h);
   const changes = new Views(s, "changes"),
     workspace = new Views(s, "workspace");
   const status = v.window.createStatusBarItem(v.StatusBarAlignment.Left, 30);
@@ -65,6 +67,7 @@ export function activate(context: v.ExtensionContext) {
   }
   context.subscriptions.push(
     out,
+    reviewContext,
     s.pages,
     changeEditor,
     fileHistory,
@@ -198,6 +201,12 @@ export function activate(context: v.ExtensionContext) {
     await s.connect(s.cwd);
   });
   reg("filterOwners", () => workspace.pickOwners());
+  reg("pinReviewContext", (source?: Item | v.Uri) =>
+    reviewContext.capture(source),
+  );
+  reg("showReviewContext", () => reviewContext.show());
+  reg("copyReviewContext", () => reviewContext.copy());
+  reg("clearReviewContext", () => reviewContext.clear());
   reg("newBranch", async () => {
     const cwd = await s.directory();
     if (cwd) return actions.newBranch(cwd);
