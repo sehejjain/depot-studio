@@ -1,6 +1,7 @@
 import * as v from "vscode";
 import * as path from "node:path";
 import { lineMap } from "./lineMap";
+import { RevisionReads } from "./revisionReads";
 import { selectedOrigins, workingOriginRows } from "./lineContext";
 import { stat } from "node:fs/promises";
 import {
@@ -189,8 +190,12 @@ export class History
   private readonly focused = new Set<string>();
   private readonly attribution = new Map<string, Array<Row | undefined>>();
   private readonly workingCopies = new Map<string, { rows?: Row[] }>();
-  constructor(private readonly s: Session) {}
+  private readonly revisionReads: RevisionReads;
+  constructor(private readonly s: Session) {
+    this.revisionReads = new RevisionReads(s);
+  }
   dispose() {
+    this.revisionReads.dispose();
     this.snapshots.dispose();
     this.events.dispose();
     this.marks.dispose();
@@ -202,6 +207,7 @@ export class History
   }
 
   refresh() {
+    this.revisionReads.refresh();
     for (const key of this.workingCopies.keys()) {
       void this.loadWorking(v.Uri.parse(key)).catch((e) =>
         this.s.output.appendLine(String(e)),
@@ -220,11 +226,24 @@ export class History
     const { cwd, depot, version } = revisionData(uri);
     if (!version) return "";
     const cancel = new AbortController();
+    const generation = this.s.generation,
+      stamp = this.revisionReads.stamp(version);
+    const signal = AbortSignal.any([cancel.signal, this.revisionReads.signal]);
     const sub = token.onCancellationRequested(() => cancel.abort());
+    if (token.isCancellationRequested) cancel.abort();
     try {
-      const [file] = await this.s.query(cwd, ["files", depot + version], {
-        signal: cancel.signal,
-      });
+      const result =
+        uri.scheme === "p4-revision"
+          ? await this.revisionReads.read(cwd, depot, version, signal)
+          : undefined;
+      if (typeof result === "string") return result;
+      const file =
+        result ??
+        (
+          await this.s.query(cwd, ["files", depot + version], {
+            signal,
+          })
+        )[0];
       if (!file) throw new Error("The requested file revision is unavailable.");
       if (uri.scheme === "p4-revision" && /delete|purge/.test(file.action))
         return "";
@@ -236,12 +255,21 @@ export class History
         if (!/^#\d+$/.test(version))
           throw new Error("Choose a submitted revision to annotate.");
         return await this.s.raw(cwd, ["annotate", "-u", depot + version], {
-          signal: cancel.signal,
+          signal,
         });
       }
-      return await this.s.raw(cwd, ["print", "-q", depot + version], {
-        signal: cancel.signal,
+      const text = await this.s.raw(cwd, ["print", "-q", depot + version], {
+        signal,
+        rejectEmptyDiagnostic: true,
       });
+      if (
+        this.s.generation !== generation ||
+        this.revisionReads.stamp(version) !== stamp
+      )
+        throw new Error(
+          "The revision changed. Reopen it to read the current contents.",
+        );
+      return text;
     } finally {
       sub.dispose();
     }

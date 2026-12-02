@@ -2,7 +2,7 @@
   "name": "p4-workbench",
   "displayName": "P4 Workbench",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.8.0-preview.1",
+  "version": "0.8.0-preview.2",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -117,7 +117,8 @@
       {
         "command": "p4Workbench.diffHave",
         "title": "Compare Working File with Synced Revision",
-        "category": "P4 Workbench"
+        "category": "P4 Workbench",
+        "icon": "$(diff)"
       },
       {
         "command": "p4Workbench.diffHead",
@@ -270,8 +271,13 @@
         "category": "P4 Workbench"
       },
       {
+        "command": "p4Workbench.unshelveSelected",
+        "title": "Unshelve Selected Files…",
+        "category": "P4 Workbench"
+      },
+      {
         "command": "p4Workbench.unshelve",
-        "title": "Unshelve into Changelist…",
+        "title": "Unshelve Entire Changelist…",
         "category": "P4 Workbench"
       },
       {
@@ -540,6 +546,11 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "p4Workbench.unshelveSelected",
+          "when": "view == p4Workbench.changes && viewItem =~ /^(change|file)-shelved$/",
+          "group": "2_shelf@1"
+        },
         {
           "command": "p4Workbench.unshelve",
           "when": "viewItem == change-shelved",
@@ -837,6 +848,11 @@
         }
       ],
       "scm/resourceState/context": [
+        {
+          "command": "p4Workbench.diffHave",
+          "when": "scmProvider == p4Workbench && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection",
+          "group": "inline@0"
+        },
         {
           "command": "p4Workbench.shelfWorking",
           "when": "scmProvider == p4Workbench && scmResourceState == p4Shelved && !listMultiSelection",

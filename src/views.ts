@@ -21,6 +21,7 @@ export class Item extends v.TreeItem {
     | "reverse"
   >;
   integration?: ReviewedIntegration;
+  shelf?: { connectionId: number; change: string; depot?: string };
   constructor(
     label: string,
     readonly kind: string,
@@ -174,8 +175,16 @@ export class Views implements v.TreeDataProvider<Item> {
     if (p.kind === "shelved" || p.kind === "submitted") {
       const args = ["changes", "-l", "-s", p.kind, "-m", String(limit + 1)];
       if (p.kind === "submitted") args.push("//" + info.clientName + "/...");
+      const connectionId = this.s.connectionId;
       const changes = await this.s.query(cwd, args);
-      return page(changes.map((c) => changeItem(c, p.kind === "shelved")));
+      return page(
+        changes.map((c) => {
+          const shelved = p.kind === "shelved";
+          const node = changeItem(c, shelved);
+          if (shelved) node.shelf = { connectionId, change: c.change };
+          return node;
+        }),
+      );
     }
     if (p.kind === "branchForward" || p.kind === "branchReverse") {
       const direction = p.kind === "branchReverse" ? "Reverse" : "Forward";
@@ -293,6 +302,7 @@ export class Views implements v.TreeDataProvider<Item> {
             "file",
             path.posix.dirname(file.depotFile),
           );
+          if (p.shelf) n.shelf = { ...p.shelf, depot: file.depotFile };
           n.resourceUri = v.Uri.from({
             scheme: "p4-change-file",
             path: file.depotFile.slice(1),

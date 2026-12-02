@@ -15,7 +15,7 @@ import { Actions, confirm } from "./actions";
 import { FileSync } from "./sync";
 import { FileHistory } from "./fileHistory";
 import { ChangeEditor } from "./changeEditor";
-import { Scm } from "./scm";
+import { Scm, openScmDiff } from "./scm";
 import { moveFiles } from "./moveFiles";
 import { WorkspaceHub } from "./workspaceHub";
 import { streamMap } from "./streams";
@@ -263,9 +263,20 @@ export function activate(context: v.ExtensionContext) {
       }),
     );
   });
+  const findChanges = () =>
+    searchChanges(s, (id) => actions.unshelveSelected(id));
+  reg("unshelveSelected", (target?: Item) => {
+    if (!target) return actions.unshelveSelected();
+    const shelf = target.shelf;
+    if (!shelf || shelf.connectionId !== s.connectionId)
+      throw new Error(
+        "Refresh the changelist list and select the shelf again.",
+      );
+    return actions.unshelveSelected(shelf.change, shelf.depot);
+  });
   reg("review", async (cwd?: string, id?: string, mode?: Mode) => {
     if (!cwd || !id) {
-      await searchChanges(s);
+      await findChanges();
       return;
     }
     return openChangeDiff(s, cwd, String(id), mode);
@@ -307,14 +318,19 @@ export function activate(context: v.ExtensionContext) {
   reg("submitDefault", (control?: v.SourceControl) =>
     scm.submitDefault(actions, control),
   );
-  reg("search", () => searchChanges(s));
+  reg("search", findChanges);
   reg("map", () => streamMap(s, actions));
   reg("revisionDiff", (cwd: string, r: Row) => h.diff(cwd, r));
   reg("compare", (uri?: v.Uri) => h.compare(uri));
+  reg("openScmDiff", openScmDiff);
   reg("diffHave", (arg?: v.Uri | v.SourceControlResourceState) => {
-    if (arg && "resourceUri" in arg && arg.command?.command === "vscode.diff")
+    if (
+      arg &&
+      "resourceUri" in arg &&
+      arg.command?.command === "p4Workbench.openScmDiff"
+    )
       return v.commands.executeCommand(
-        "vscode.diff",
+        arg.command.command,
         ...(arg.command.arguments ?? []),
       );
     return h.working(

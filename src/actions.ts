@@ -5,6 +5,7 @@ import { syncSummary, syncTarget } from "./fileStatus";
 import { localSpec } from "./p4";
 import { ChangeEditor } from "./changeEditor";
 import { openShelfReview } from "./shelfReview";
+import { unshelveSelected } from "./unshelve";
 import type { Item } from "./views";
 
 export async function confirm(
@@ -214,35 +215,71 @@ export class Actions {
     checkWorkingFile();
     await this.perform(cwd, args, "Perforce · " + action);
   }
+  private async pickShelf(cwd: string) {
+    const rows = await this.s.query(cwd, [
+      "changes",
+      "-l",
+      "-s",
+      "shelved",
+      "-m",
+      "200",
+    ]);
+    return (
+      await this.s.pages.pick(
+        rows.map((r) => ({
+          label: "#" + r.change,
+          description: r.user + " · " + firstLine(r.desc),
+          detail: (r.desc ?? "")
+            .trim()
+            .split(/\r?\n/)
+            .slice(1)
+            .join("\n")
+            .trim(),
+          id: r.change,
+        })),
+        { title: "Choose a shelf to unshelve", matchOnDescription: true },
+      )
+    )?.id;
+  }
+  confirmUnshelve(title: string, detail: string) {
+    return confirm(title, detail, "Unshelve selected files");
+  }
+  async unshelveSelected(id?: string, initialDepot?: string) {
+    const cwd = await this.s.directory();
+    if (!cwd) return;
+    const connection = this.s.connectionId;
+    id ??= await this.pickShelf(cwd);
+    if (!id) return;
+    if (!/^[1-9]\d*$/.test(id)) throw new Error("Select a numbered shelf.");
+    if (this.s.connectionId !== connection)
+      throw new Error(
+        "The Perforce connection changed. Select the shelf again.",
+      );
+    const destination = await this.pickChange(
+      cwd,
+      true,
+      "Unshelve files from #" + id + " into changelist",
+    );
+    if (!destination) return;
+    if (this.s.connectionId !== connection)
+      throw new Error(
+        "The Perforce connection changed. Select the shelf again.",
+      );
+    await unshelveSelected(
+      this.s,
+      cwd,
+      id,
+      destination,
+      (title, detail) => this.confirmUnshelve(title, detail),
+      initialDepot,
+    );
+  }
   async change(action: string, id?: string, message?: string) {
     const cwd = await this.s.directory();
     if (!cwd) return;
     if (action === "newChange") return this.changeEditor.open(cwd, "new");
     if (!id && action === "unshelve") {
-      const rows = await this.s.query(cwd, [
-        "changes",
-        "-l",
-        "-s",
-        "shelved",
-        "-m",
-        "200",
-      ]);
-      id = (
-        await this.s.pages.pick(
-          rows.map((r) => ({
-            label: "#" + r.change,
-            description: r.user + " · " + firstLine(r.desc),
-            detail: (r.desc ?? "")
-              .trim()
-              .split(/\r?\n/)
-              .slice(1)
-              .join("\n")
-              .trim(),
-            id: r.change,
-          })),
-          { title: "Choose a shelf to unshelve", matchOnDescription: true },
-        )
-      )?.id;
+      id = await this.pickShelf(cwd);
     } else if (!id) {
       const titles: Record<string, string> = {
         editChange: "Edit changelist",

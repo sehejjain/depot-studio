@@ -580,6 +580,8 @@ exports.run = async function () {
   await require("./pendingDiffBatch.cjs").checkPendingDiffBatch(api, file);
   await require("./scmRefresh.cjs").checkScmRefresh(api, cwd);
   await require("./moveFiles.cjs").testMoveFiles(api, cwd);
+  await require("./selectiveUnshelve.cjs").testSelectiveUnshelve(api, cwd);
+  await require("./revisionReads.cjs").checkRevisionReads(api, file);
   token.dispose();
   console.log("P4 Workbench extension host checks passed.");
 };

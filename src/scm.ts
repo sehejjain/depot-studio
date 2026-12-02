@@ -6,6 +6,17 @@ import { fileAction, syncLabel } from "./fileStatus";
 import type { Actions } from "./actions";
 import type { OpenedResource } from "./moveFiles";
 
+export function openScmDiff(
+  original: v.Uri,
+  working: v.Uri,
+  title: string,
+  preserveFocus = false,
+) {
+  // The SCM tree sends true for preview clicks, and false for a double-click or Enter.
+  if (!preserveFocus)
+    return v.commands.executeCommand("vscode.diff", original, working, title);
+}
+
 export class Scm implements v.FileDecorationProvider {
   private files = new Map<string, v.FileDecoration>();
   private readonly decorations = new v.EventEmitter<v.Uri[] | undefined>();
@@ -302,17 +313,20 @@ export class Scm implements v.FileDecorationProvider {
           ),
         );
       const deleted = /delete/.test(r.action);
-      const diff = deleted
-        ? {
-            command: "vscode.diff",
-            title: "Review deletion",
-            arguments: [
-              revisionUri(cwd, r.depotFile, r.haveRev ? "#" + r.haveRev : ""),
-              revisionUri(cwd, r.depotFile, ""),
-              path.basename(r.clientFile) + " · deleted",
-            ],
-          }
-        : command("diffHave", "Compare with synced revision", uri);
+      const diff = {
+        command: "p4Workbench.openScmDiff",
+        title: deleted ? "Review deletion" : "Compare with synced revision",
+        arguments: [
+          revisionUri(
+            cwd,
+            r.depotFile,
+            Number(r.haveRev) ? "#" + r.haveRev : "",
+          ),
+          deleted ? revisionUri(cwd, r.depotFile, "") : uri,
+          path.basename(r.clientFile) +
+            (deleted ? " · deleted" : " · have ↔ working"),
+        ],
+      };
       const state: OpenedResource = {
         p4Source: {
           connectionId,

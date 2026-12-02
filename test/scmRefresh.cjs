@@ -19,6 +19,16 @@ exports.checkScmRefresh = async function (api, cwd) {
   const resource = () =>
     group.resourceStates.find((r) => r.resourceUri.fsPath === file);
   assert.equal(resource().contextValue, "p4Opened");
+  const { command, arguments: args } = resource().command;
+  const tab = v.window.tabGroups.activeTabGroup.activeTab;
+  await v.commands.executeCommand(command, ...args, true);
+  assert.equal(v.window.tabGroups.activeTabGroup.activeTab, tab);
+  await v.commands.executeCommand(command, ...args, false);
+  const input = v.window.tabGroups.activeTabGroup.activeTab.input;
+  assert.ok(input instanceof v.TabInputTextDiff);
+  const { original, modified } = input;
+  assert.equal(JSON.parse(original.query).version, "#1");
+  assert.equal(modified.toString(), v.Uri.file(file).toString());
   assert.equal(scm.provideFileDecoration(v.Uri.file(file)).badge, "M");
 
   const counted = new Set(scm.groups.values());

@@ -39,7 +39,7 @@ Only the expanded client is searched. Discovery includes nested folders and skip
 
 ## Review and submit
 
-Open **Source Control** and select the Perforce repository. Each pending changelist has a group, including empty numbered changes. Working files show edits (M), adds (A), deletes (D), and moves (R). Select a working file to see its diff, or hover it to open the working copy or move it to another changelist. The group menu includes **Open Changelist Diff**, **Submit Changelist**, and shelving actions for numbered changes. Use the repository menu to create a changelist or preview offline work.
+Open **Source Control** and select the Perforce repository. Each pending changelist has a group, including empty numbered changes. Working files show edits (M), adds (A), deletes (D), and moves (R). Click an opened file to select it. Double-click, press Enter, or use its compare icon to open the native diff. Hold Cmd on macOS or Ctrl on Windows and Linux to select several files. The other row actions open the working copy or move the file to another changelist. The group menu includes **Open Changelist Diff**, **Submit Changelist**, and shelving actions for numbered changes. Use the repository menu to create a changelist or preview offline work.
 
 Shelved files appear in their numbered changelist with an S badge. If a file is both open and shelved, each version has its own row. Select the shelf row to compare it with its depot base, or choose **Compare Shelf with Working File** from its context menu. The repository badge counts opened files.
 
@@ -52,6 +52,8 @@ When the default changelist contains files, type a description in the Perforce S
 Use the pencil on a numbered changelist to edit its complete Perforce specification. **New Changelist** opens an empty form with the description placeholder selected. The named tab supports multiline descriptions, Files, Jobs and custom fields. Saving keeps the draft in VS Code’s local workspace storage. **Apply Changes** updates the server. A new form opens under the number Perforce assigns. Use **Reload Changelist from Server** to resolve a stale draft.
 
 **Perforce Changelists** groups submitted changes and shelves. Expand a changelist to see its files or compare a shelved file with the working copy. **Find Changelists** opens a searchable tab for submitted changes, pending changes, shelves and changelist numbers. Expand a result for its full description or open its diff and return to the same results. File selections for sync, reconcile and resolve also stay open with their filters and checkboxes when you switch tabs.
+
+To take part of a colleague’s shelf, expand its result in **Find Changelists** or right-click it under **Perforce Changelists → Shelved** and choose **Unshelve Selected Files…**. Choose your destination changelist, check the paths you need, and review the Perforce preview. Starting from a file in the shelf preselects it. A rename includes both paths. Use **Unshelve Entire Changelist…** when you also want the shelf’s stream specification.
 
 Choose **Open Changelist Details** from a changelist’s context menu for the full description, linked jobs, filterable file table or review URL. Set **Code Review URL** to copy links to your team’s P4 Code Review server.
 

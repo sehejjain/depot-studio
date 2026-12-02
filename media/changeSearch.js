@@ -117,6 +117,18 @@
       save();
       vscode.postMessage({ action: "open", id: change.id });
     });
+    if (change.hasShelf) {
+      const unshelve = element("button", "Unshelve selected files…");
+      unshelve.type = "button";
+      unshelve.setAttribute(
+        "aria-label",
+        "Unshelve selected files from #" + change.id,
+      );
+      unshelve.addEventListener("click", () =>
+        vscode.postMessage({ action: "unshelve", id: change.id }),
+      );
+      details.append(unshelve);
+    }
     item.append(details, element("span", meta, "metadata"), open);
     return item;
   }
