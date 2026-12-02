@@ -32,11 +32,11 @@ exports.testStageIntegration = async function (api, cwd) {
     depot + "/target/literal %231.txt",
   ]);
   assert.equal(row.fromFile, depot + "/source/literal %231.txt");
-  const review = {
+  const reviewedFile = (row, reverse) => ({
     cwd,
     generation: s.generation,
     branch,
-    reverse: false,
+    reverse,
     source: row.fromFile,
     target: row.depotFile,
     action: row.action,
@@ -44,7 +44,8 @@ exports.testStageIntegration = async function (api, cwd) {
     startFromRev: row.startFromRev,
     endFromRev: row.endFromRev,
     workRev: row.workRev,
-  };
+  });
+  const review = reviewedFile(row, false);
   const result = await s.raw(cwd, ["change", "-i"], {
     input: newChangeSpec(descriptions.draft),
   });
@@ -116,9 +117,50 @@ exports.testStageIntegration = async function (api, cwd) {
     fs.chmodSync(row.clientFile, fs.statSync(row.clientFile).mode | 0o200);
     assert.ok(await doc.save());
     assert.equal((await staged()).length, 1);
+
+    const original = depot + "/source/sibling.txt";
+    const branched = depot + "/target/sibling.txt";
+    await raw(["integrate", "-b", branch, branched]);
+    await raw(["submit", "-d", descriptions.main, branched]);
+    for (const [side, file] of [
+      ["source", original],
+      ["target", branched],
+    ]) {
+      await raw(["edit", file]);
+      fs.writeFileSync(
+        path.join(cwd, "stage-test", side, "sibling.txt"),
+        side + " edit\n",
+      );
+      await raw(["submit", "-d", descriptions.second, file]);
+    }
+    const [reverse] = await query([
+      "integrate",
+      "-n",
+      "-b",
+      branch,
+      "-r",
+      original,
+    ]);
+    assert.equal(reverse.fromFile, branched);
+    assert.equal(reverse.depotFile, original);
+    assert.equal(reverse.action, "integrate");
+    const lastChange = await raw(["counter", "change"]);
+    await api.stageIntegration(reviewedFile(reverse, true));
+    const remaining = await query(["resolve", "-n", "-c", cl, original]);
+    assert.ok(
+      remaining.some((r) => r.fromFile === branched),
+      "Conflicting edit still needs a resolve",
+    );
+    assert.equal(await raw(["counter", "change"]), lastChange);
+    assert.ok(
+      (await staged()).some(
+        (r) => r.depotFile === original && r.action === "integrate",
+      ),
+    );
   } finally {
     s.pages.pick = pick;
-    if ((await staged()).length) await raw(["revert", "-c", cl, review.target]);
+    for (const row of await staged())
+      await raw(["revert", "-c", cl, row.depotFile]);
     await raw(["change", "-d", cl]);
   }
 };
