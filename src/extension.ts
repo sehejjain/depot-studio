@@ -21,6 +21,11 @@ import { FileSync } from "./sync";
 import { FileHistory } from "./fileHistory";
 import { ChangeEditor } from "./changeEditor";
 import { Scm, openScmDiff } from "./scm";
+import {
+  defaultDescriptionInterval,
+  DescriptionRefresh,
+} from "./descriptionRefresh";
+import { isTerminalChangeMutation } from "./terminalChange";
 import { moveFiles } from "./moveFiles";
 import { WorkspaceHub } from "./workspaceHub";
 import { streamMap } from "./streams";
@@ -45,6 +50,37 @@ export function activate(context: v.ExtensionContext) {
     workspace = new Views(s, "workspace");
   const status = v.window.createStatusBarItem(v.StatusBarAlignment.Left, 30);
   const connection = new Connection(s, status);
+  const descriptions = new DescriptionRefresh(
+    async () => {
+      const state = connection.state;
+      if (
+        !s.cwd ||
+        state?.cwd !== s.cwd ||
+        (state.mode !== "authenticated" && state.mode !== "unrestricted") ||
+        !v.workspace.isTrusted ||
+        !v.workspace.getWorkspaceFolder(v.Uri.file(s.cwd))
+      )
+        return;
+      await changes.updatePendingDescriptions(
+        s.connectionId,
+        scm.refreshDescriptions(),
+      );
+    },
+    (error) =>
+      out.appendLine("Could not refresh changelist descriptions: " + error),
+  );
+  const configureDescriptions = () => {
+    const scope = s.cwd ? v.Uri.file(s.cwd) : undefined;
+    descriptions.configure(
+      v.workspace
+        .getConfiguration("p4Workbench", scope)
+        .get(
+          "changelistDescriptionRefreshInterval",
+          defaultDescriptionInterval,
+        ),
+    );
+  };
+  let wasFocused = v.window.state.focused;
   const fileAutomation = new FileAutomation(s);
   const reg = (id: string, fn: (...args: any[]) => any) => {
     context.subscriptions.push(
@@ -66,6 +102,7 @@ export function activate(context: v.ExtensionContext) {
   });
   context.subscriptions.push(
     changeTree,
+    descriptions,
     changes.event,
     workspace.event,
     v.window.createTreeView("p4Workbench.workspace", {
@@ -73,6 +110,12 @@ export function activate(context: v.ExtensionContext) {
       showCollapseAll: true,
     }),
     v.workspace.onDidChangeConfiguration((event) => {
+      if (
+        event.affectsConfiguration(
+          "p4Workbench.changelistDescriptionRefreshInterval",
+        )
+      )
+        configureDescriptions();
       if (event.affectsConfiguration("p4Workbench.changelistOrder"))
         void scm.refresh().catch((e) => s.report(e));
       if (event.affectsConfiguration("p4Workbench.showFileSyncStatus"))
@@ -139,6 +182,10 @@ export function activate(context: v.ExtensionContext) {
     );
   context.subscriptions.push(
     s.changed.event(() => {
+      if (s.cwd) {
+        configureDescriptions();
+        descriptions.fullRefreshStarted();
+      }
       changes.clear();
       workspace.clear();
       workspaceHub.refresh();
@@ -152,7 +199,17 @@ export function activate(context: v.ExtensionContext) {
       );
     }),
     v.window.onDidChangeWindowState(({ focused }) => {
+      if (focused && !wasFocused) descriptions.request();
+      wasFocused = focused;
       if (focused) void fileSync.update();
+    }),
+    v.window.onDidEndTerminalShellExecution(({ execution, exitCode }) => {
+      if (
+        s.cwd &&
+        exitCode === 0 &&
+        isTerminalChangeMutation(execution.commandLine.value, s.exe)
+      )
+        descriptions.request();
     }),
     v.window.onDidChangeTextEditorSelection((e) => h.selection(e.textEditor)),
     v.window.onDidChangeTextEditorVisibleRanges(({ textEditor }) =>

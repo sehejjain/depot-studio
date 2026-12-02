@@ -2,7 +2,7 @@
   "name": "p4-workbench",
   "displayName": "P4 Workbench",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.8.0",
+  "version": "0.9.0-preview.1",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -1334,6 +1334,14 @@
         "id": "changelists",
         "title": "Changelists & Workspace",
         "properties": {
+          "p4Workbench.changelistDescriptionRefreshInterval": {
+            "type": "integer",
+            "default": 30,
+            "scope": "resource",
+            "minimum": 0,
+            "maximum": 86400,
+            "description": "Seconds between periodic checks for pending changelist descriptions. Set to 0 to disable periodic checks. Returning to VS Code or completing p4 change in its terminal requests a check with a 30-second cooldown."
+          },
           "p4Workbench.changelistOrder": {
             "type": "string",
             "default": "descending",

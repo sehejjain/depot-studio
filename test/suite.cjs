@@ -619,6 +619,7 @@ exports.run = async function () {
   await require("./shelfReview.cjs").checkShelfReview(api, file);
   await require("./pendingDiffBatch.cjs").checkPendingDiffBatch(api, file);
   await require("./scmRefresh.cjs").checkScmRefresh(api, cwd);
+  await require("./shelfDescriptionRace.cjs").testShelfDescriptionRace(api, cwd);
   await require("./moveFiles.cjs").testMoveFiles(api, cwd);
   await require("./selectiveUnshelve.cjs").testSelectiveUnshelve(api, cwd);
   await require("./revisionReads.cjs").checkRevisionReads(api, file);

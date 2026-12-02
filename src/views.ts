@@ -49,9 +49,11 @@ const item = (
   desc = "",
 ) => new Item(label, kind, value, true, icon, desc);
 const note = (s: string) => new Item(s, "note", "", false, "info");
+const changeLabel = (id: string, description: string) =>
+  ["#" + id, firstLine(description)].filter(Boolean).join(" · ");
 function changeItem(c: Row, shelved: boolean) {
   const n = item(
-    ["#" + c.change, firstLine(c.desc)].filter(Boolean).join(" · "),
+    changeLabel(c.change, c.desc),
     shelved ? "change-shelved" : "change-submitted",
     c.change,
     shelved ? "archive" : "git-commit",
@@ -76,6 +78,14 @@ export class Views implements v.TreeDataProvider<Item> {
   private revealed?: { connectionId: number; node: Item };
   private revealRequest = 0;
   private branchBacklog?: { key: string; records: Row[] };
+  private ownShelves = new Map<string, Item>();
+  private shelfPage?: {
+    connectionId: number;
+    limit: number;
+    updates?: Map<string, string>;
+    result: Promise<Item[]>;
+  };
+  private shelfFiles = new Map<string, ReturnType<typeof reviewData>>();
   constructor(
     private s: Session,
     private view: "changes" | "workspace",
@@ -158,6 +168,36 @@ export class Views implements v.TreeDataProvider<Item> {
   getTreeItem(n: Item) {
     return n;
   }
+  async updatePendingDescriptions(
+    connectionId: number,
+    read: Promise<readonly Row[] | undefined>,
+  ) {
+    const page = this.shelfPage;
+    const pending = await read;
+    // A shelf query started after this poll owns the newer snapshot.
+    if (
+      !pending ||
+      !page ||
+      page !== this.shelfPage ||
+      page.connectionId !== connectionId ||
+      connectionId !== this.s.connectionId
+    )
+      return;
+    for (const row of pending) {
+      if (row.client !== this.s.info.clientName || typeof row.desc !== "string")
+        continue;
+      page.updates?.set(row.change, row.desc);
+      const node = this.ownShelves.get(row.change);
+      if (
+        node?.shelf?.connectionId !== connectionId ||
+        node.tooltip === row.desc
+      )
+        continue;
+      node.label = changeLabel(row.change, row.desc);
+      node.tooltip = row.desc;
+      this.event.fire(node);
+    }
+  }
   private get pageSize() {
     const size = v.workspace
       .getConfiguration(
@@ -177,7 +217,49 @@ export class Views implements v.TreeDataProvider<Item> {
   clear() {
     this.limits.clear();
     this.branchBacklog = undefined;
+    this.shelfPage = undefined;
+    this.ownShelves.clear();
+    this.shelfFiles = new Map();
     this.event.fire(undefined);
+  }
+  private shelvedChanges(limit: number, page: (rows: Item[]) => Item[]) {
+    const { connectionId, cwd, info } = this.s;
+    if (
+      this.shelfPage?.connectionId === connectionId &&
+      this.shelfPage.limit === limit
+    )
+      return this.shelfPage.result;
+    // A pending poll can finish while this shelf page is loading.
+    const updates = new Map<string, string>();
+    const result: Promise<Item[]> = this.s
+      .query(cwd, ["changes", "-l", "-s", "shelved", "-m", String(limit + 1)])
+      .then((rows) => {
+        if (this.s.connectionId !== connectionId) return [];
+        if (this.shelfPage?.updates !== updates)
+          return this.shelfPage?.result ?? [];
+        this.shelfPage.updates = undefined;
+        this.ownShelves.clear();
+        return page(
+          rows.map((row, index) => {
+            const own = row.client === info.clientName;
+            const desc = own ? updates.get(row.change) : undefined;
+            const node = changeItem(
+              desc === undefined ? row : { ...row, desc },
+              true,
+            );
+            node.id = "shelved-" + row.change;
+            node.shelf = { connectionId, change: row.change };
+            if (own && index < limit) this.ownShelves.set(row.change, node);
+            return node;
+          }),
+        );
+      })
+      .catch((error) => {
+        if (this.shelfPage?.updates === updates) this.shelfPage = undefined;
+        throw error;
+      });
+    this.shelfPage = { connectionId, limit, updates, result };
+    return result;
   }
   async getChildren(parent?: Item): Promise<Item[]> {
     if (!this.s.cwd) return [];
@@ -246,23 +328,29 @@ export class Views implements v.TreeDataProvider<Item> {
       next.command = command("more", "Load more", this.view, key);
       return [...rows.slice(0, limit), next];
     };
-    if (p.kind === "shelved" || p.kind === "submitted") {
-      const args = ["changes", "-l", "-s", p.kind, "-m", String(limit + 1)];
-      if (p.kind === "submitted") args.push("//" + info.clientName + "/...");
+    if (p.kind === "shelved") return this.shelvedChanges(limit, page);
+    if (p.kind === "submitted") {
+      const args = [
+        "changes",
+        "-l",
+        "-s",
+        p.kind,
+        "-m",
+        String(limit + 1),
+        "//" + info.clientName + "/...",
+      ];
       const connectionId = this.s.connectionId;
       const changes = await this.s.query(cwd, args);
       if (connectionId !== this.s.connectionId) return [];
-      const shelved = p.kind === "shelved";
       const pinned =
-        !shelved && this.revealed?.connectionId === connectionId
+        this.revealed?.connectionId === connectionId
           ? this.revealed.node
           : undefined;
       const entries = page(
         changes.map((c) => {
           if (pinned && c.change === pinned.value) return pinned;
-          const node = changeItem(c, shelved);
+          const node = changeItem(c, false);
           node.id = p.kind + "-" + c.change;
-          if (shelved) node.shelf = { connectionId, change: c.change };
           return node;
         }),
       );
@@ -377,7 +465,24 @@ export class Views implements v.TreeDataProvider<Item> {
     }
     if (p.kind === "change-submitted" || p.kind === "change-shelved") {
       const mode = p.kind === "change-shelved" ? "shelved" : "submitted";
-      const { details, files } = await reviewData(this.s, cwd, p.value, mode);
+      if (p.shelf && p.shelf.connectionId !== this.s.connectionId) return [];
+      const cache = p.shelf ? this.shelfFiles : undefined;
+      const cacheKey = this.s.connectionId + "/" + p.value;
+      let content = cache?.get(cacheKey);
+      if (!content) {
+        content = reviewData(this.s, cwd, p.value, mode);
+        if (cache) {
+          cache.set(cacheKey, content);
+          void content.catch(() => cache.delete(cacheKey));
+        }
+      }
+      const { details, files } = await content;
+      if (
+        cache &&
+        (cache !== this.shelfFiles ||
+          p.shelf?.connectionId !== this.s.connectionId)
+      )
+        return [];
       if (!files.length) return [note("No file changes")];
       return page(
         files.map((file) => {

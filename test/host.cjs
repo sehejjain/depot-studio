@@ -50,6 +50,7 @@ async function main() {
       path.join(settings, "settings.json"),
       JSON.stringify({
         "p4Workbench.executable": f.exe,
+        "p4Workbench.changelistDescriptionRefreshInterval": 0,
         "workbench.startupEditor": "none",
         "window.restoreWindows": "none",
       }),
