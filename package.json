@@ -2,7 +2,7 @@
   "name": "p4-workbench",
   "displayName": "P4 Workbench",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.6.0",
+  "version": "0.7.0-preview.1",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -459,6 +459,30 @@
         "title": "Open Changelist Details",
         "category": "P4 Workbench",
         "icon": "$(info)"
+      },
+      {
+        "command": "p4Workbench.pinReviewContext",
+        "title": "Pin Perforce Review Context for Chat",
+        "category": "P4 Workbench",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "p4Workbench.showReviewContext",
+        "title": "Show Pinned Review Context",
+        "category": "P4 Workbench",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "p4Workbench.copyReviewContext",
+        "title": "Copy Pinned Review Context",
+        "category": "P4 Workbench",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "p4Workbench.clearReviewContext",
+        "title": "Clear Pinned Review Context",
+        "category": "P4 Workbench",
+        "icon": "$(clear-all)"
       }
     ],
     "menus": {
@@ -592,6 +616,11 @@
           "command": "p4Workbench.integrations",
           "when": "view == p4Workbench.workspace && viewItem == depotFile",
           "group": "1_file"
+        },
+        {
+          "command": "p4Workbench.pinReviewContext",
+          "when": "view == p4Workbench.workspace && viewItem =~ /^(integrationFile|integrationPreviewOnly)$/",
+          "group": "1_context"
         }
       ],
       "timeline/item/context": [
@@ -703,6 +732,22 @@
         {
           "command": "p4Workbench.stageIntegration",
           "when": "false"
+        },
+        {
+          "command": "p4Workbench.pinReviewContext",
+          "when": "isWorkspaceTrusted && resourceScheme =~ /^(file|p4-revision|p4-annotate)$/"
+        },
+        {
+          "command": "p4Workbench.showReviewContext",
+          "when": "p4Workbench.hasPinnedContext"
+        },
+        {
+          "command": "p4Workbench.copyReviewContext",
+          "when": "p4Workbench.hasPinnedContext"
+        },
+        {
+          "command": "p4Workbench.clearReviewContext",
+          "when": "p4Workbench.hasPinnedContext"
         }
       ],
       "editor/title": [
@@ -750,6 +795,16 @@
           "command": "p4Workbench.refreshChangeSpec",
           "when": "resourceLangId == p4-changespec",
           "group": "1_perforce"
+        },
+        {
+          "command": "p4Workbench.copyReviewContext",
+          "when": "p4Workbench.hasPinnedContext && resourceScheme == p4-review-context",
+          "group": "navigation@1"
+        },
+        {
+          "command": "p4Workbench.clearReviewContext",
+          "when": "p4Workbench.hasPinnedContext && resourceScheme == p4-review-context",
+          "group": "navigation@2"
         }
       ],
       "editor/context": [
@@ -757,6 +812,11 @@
           "submenu": "p4Workbench.fileMenu",
           "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "navigation@99"
+        },
+        {
+          "command": "p4Workbench.pinReviewContext",
+          "when": "editorTextFocus && isWorkspaceTrusted && resourceScheme =~ /^(file|p4-revision|p4-annotate)$/",
+          "group": "p4Workbench"
         }
       ],
       "explorer/context": [
@@ -935,6 +995,11 @@
           "group": "2_change@2"
         },
         {
+          "command": "p4Workbench.replaceShelf",
+          "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceGroupState == p4OwnedShelf",
+          "group": "2_change@3"
+        },
+        {
           "command": "p4Workbench.editChange",
           "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceGroup != cl-default",
           "group": "inline@1"
@@ -1061,6 +1126,22 @@
         "editor.wordWrap": "on",
         "editor.quickSuggestions": false
       }
-    }
+    },
+    "languageModelTools": [
+      {
+        "name": "p4Workbench_readReviewContext",
+        "toolReferenceName": "p4ReviewContext",
+        "displayName": "Read Pinned Perforce Review Context",
+        "canBeReferencedInPrompt": true,
+        "when": "isWorkspaceTrusted && p4Workbench.hasPinnedContext",
+        "modelDescription": "Read the Perforce line origins or incoming integration the user explicitly pinned in this VS Code window. Returns snapshot metadata captured at pin time. Takes no arguments.",
+        "userDescription": "Read the depot paths, revision numbers and line origins or integration direction you pinned in P4 Workbench.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ]
   }
 }

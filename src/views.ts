@@ -11,7 +11,14 @@ import {
 export class Item extends v.TreeItem {
   incoming?: Pick<
     ReviewedIntegration,
-    "cwd" | "generation" | "source" | "target" | "endFromRev" | "action"
+    | "cwd"
+    | "generation"
+    | "source"
+    | "target"
+    | "endFromRev"
+    | "action"
+    | "branch"
+    | "reverse"
   >;
   integration?: ReviewedIntegration;
   constructor(
@@ -250,6 +257,8 @@ export class Views implements v.TreeDataProvider<Item> {
         node.incoming = node.integration ?? {
           cwd,
           generation,
+          branch: p.value,
+          reverse,
           source: r.fromFile,
           target: r.depotFile,
           endFromRev: r.endFromRev,

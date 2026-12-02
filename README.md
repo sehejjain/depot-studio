@@ -43,6 +43,8 @@ Open **Source Control** and select the Perforce repository. Each pending changel
 
 Shelved files appear in their numbered changelist with an S badge. If a file is both open and shelved, each version has its own row. Select the shelf row to compare it with its depot base, or choose **Compare Shelf with Working File** from its context menu. The repository badge counts opened files.
 
+Choose **Replace Shelved Files…** on a changelist with a shelf to review what will enter, leave, or stay on the shelf. A file reopened in another changelist leaves the old shelf even if it is still on disk. Select a text file for a diff, then return to the review to confirm the replacement. Refresh the review if the saved files or shelf changed while it was open.
+
 When the default changelist contains files, type a description in the Perforce Source Control input and press **Ctrl+Enter** (**Cmd+Enter** on macOS) to submit the default changelist. Confirm the file list before submission. Numbered changelists use their own descriptions.
 
 Use the pencil on a numbered changelist to edit its complete Perforce specification. **New Changelist** opens an empty form with the description placeholder selected. The named tab supports multiline descriptions, Files, Jobs and custom fields. Saving keeps the draft in VS Code’s local workspace storage. **Apply Changes** updates the server. A new form opens under the number Perforce assigns. Use **Reload Changelist from Server** to resolve a stale draft.
@@ -61,6 +63,14 @@ Expand a mapping and choose **Forward** to follow the view from left to right, o
 - **Preview integration** asks Perforce which target files the connected workspace would open. Select a file to read the incoming source revision. Selecting a deletion shows the content that would be removed. Use **Compare Target with Incoming Revision** to compare the submitted target with that source. A new target has an empty left side.
 
 To work on a previewed file, right-click it and choose **Open for Integration in Changelist**. Select a numbered pending changelist and confirm the file. The action opens the target at the reviewed source revision. Use the resolve preview for any pending merges, then review and submit the changelist when ready. If the client view excludes a target, the preview shows Perforce’s diagnostic. [Branch integration](https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/p4_integrate.html) · [Outstanding changelists](https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/p4_interchanges.html)
+
+## Share a Perforce selection with an agent
+
+Select lines in a tracked working file or a submitted revision, then run **Pin Perforce Review Context for Chat**. For example, while reviewing a working file with unsaved edits, pin the selection and ask, “Which lines came from submitted changelists, and which lines are local?” The pin records the displayed revision and the originating changelist for each range, up to 100 selected lines. Larger selections report how many lines were included. In **Branch mappings → Preview integration**, right-click a file to pin its mapping, direction, action, source revision and target.
+
+Select **P4 review context** in the status bar to inspect the exact JSON. In a compatible VS Code chat, reference `#p4ReviewContext`. For a terminal agent, run **Copy Pinned Review Context** and paste it into the conversation. The tool reads only the pin. The extension keeps it in memory and gives the agent depot paths and revision metadata without file contents or connection credentials. When a chat uses the tool, its provider can receive that metadata.
+
+Changing focus keeps the pin. Pinning again replaces it. **Clear Pinned Review Context**, reconnecting, or closing the window clears it.
 
 ## Manage a workspace
 

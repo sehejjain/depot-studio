@@ -449,18 +449,21 @@ export class History
     await v.window.showTextDocument(doc, { preview: true });
     return doc.uri;
   }
-  private async annotationRows(cwd: string, depot: string, rev: string) {
-    const rows = await this.s.query(cwd, [
-      "annotate",
-      "-I",
-      "-c",
-      "-u",
-      depot + "#" + rev,
-    ]);
+  private async annotationRows(
+    cwd: string,
+    depot: string,
+    rev: string,
+    signal?: AbortSignal,
+  ) {
+    const rows = await this.s.query(
+      cwd,
+      ["annotate", "-I", "-c", "-u", depot + "#" + rev],
+      { signal },
+    );
     return rows.filter((row) => row.lower && row.data !== undefined);
   }
 
-  async lineContext(editor: v.TextEditor) {
+  async lineContext(editor: v.TextEditor, signal?: AbortSignal) {
     const doc = editor.document,
       uri = doc.uri,
       version = doc.version;
@@ -482,7 +485,7 @@ export class History
       );
     const cwd = snapshot?.cwd ?? (await this.s.directoryFor(uri));
     const checkScope = async () => {
-      const [info] = await this.s.query(cwd, ["info"]);
+      const [info] = await this.s.query(cwd, ["info"], { signal });
       if (
         this.s.generation !== generation ||
         !info ||
@@ -497,12 +500,11 @@ export class History
     await checkScope();
     const workingFile = async () =>
       (
-        await this.s.query(cwd, [
-          "fstat",
-          "-T",
-          "depotFile,haveRev",
-          localSpec(uri.fsPath),
-        ])
+        await this.s.query(
+          cwd,
+          ["fstat", "-T", "depotFile,haveRev", localSpec(uri.fsPath)],
+          { signal },
+        )
       )[0];
     const have = working ? await workingFile() : undefined;
     const depot = snapshot?.depot ?? have?.depotFile;
@@ -511,7 +513,9 @@ export class History
       throw new Error(
         "Sync a submitted file revision before pinning its line origins.",
       );
-    const [meta] = await this.s.query(cwd, ["files", depot + "#" + rev]);
+    const [meta] = await this.s.query(cwd, ["files", depot + "#" + rev], {
+      signal,
+    });
     if (
       meta?.depotFile !== depot ||
       meta.rev !== rev ||
@@ -520,7 +524,7 @@ export class History
       /delete|purge/.test(meta.action)
     )
       throw new Error("Select a submitted text revision with file contents.");
-    const base = await this.annotationRows(cwd, depot, rev);
+    const base = await this.annotationRows(cwd, depot, rev, signal);
     const lastHave = working ? await workingFile() : undefined;
     await checkScope();
     if (
