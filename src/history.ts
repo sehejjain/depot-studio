@@ -1,6 +1,7 @@
 import * as v from "vscode";
 import * as path from "node:path";
 import { lineMap } from "./lineMap";
+import { selectedOrigins, workingOriginRows } from "./lineContext";
 import { stat } from "node:fs/promises";
 import {
   indexed,
@@ -448,15 +449,128 @@ export class History
     await v.window.showTextDocument(doc, { preview: true });
     return doc.uri;
   }
+  private async annotationRows(cwd: string, depot: string, rev: string) {
+    const rows = await this.s.query(cwd, [
+      "annotate",
+      "-I",
+      "-c",
+      "-u",
+      depot + "#" + rev,
+    ]);
+    return rows.filter((row) => row.lower && row.data !== undefined);
+  }
+
+  async lineContext(editor: v.TextEditor) {
+    const doc = editor.document,
+      uri = doc.uri,
+      version = doc.version;
+    const generation = this.s.generation;
+    const selections = [...editor.selections];
+    const working = uri.scheme === "file";
+    if (!this.s.cwd)
+      throw new Error("Connect a Perforce workspace before pinning a review.");
+    if (
+      !working &&
+      uri.scheme !== "p4-revision" &&
+      uri.scheme !== "p4-annotate"
+    )
+      throw new Error("Select a working file or submitted Perforce revision.");
+    const snapshot = working ? undefined : revisionData(uri);
+    if (snapshot && !/^#[1-9]\d*$/.test(snapshot.version))
+      throw new Error(
+        "Select a submitted Perforce revision to pin line origins.",
+      );
+    const cwd = snapshot?.cwd ?? (await this.s.directoryFor(uri));
+    const checkScope = async () => {
+      const [info] = await this.s.query(cwd, ["info"]);
+      if (
+        this.s.generation !== generation ||
+        !info ||
+        ["userName", "clientName", "clientRoot", "serverAddress"].some(
+          (k) => info[k] !== this.s.info[k],
+        )
+      )
+        throw new Error(
+          "The file belongs to a different Perforce connection. Reconnect and pin it again.",
+        );
+    };
+    await checkScope();
+    const workingFile = async () =>
+      (
+        await this.s.query(cwd, [
+          "fstat",
+          "-T",
+          "depotFile,haveRev",
+          localSpec(uri.fsPath),
+        ])
+      )[0];
+    const have = working ? await workingFile() : undefined;
+    const depot = snapshot?.depot ?? have?.depotFile;
+    const rev = snapshot?.version.slice(1) ?? have?.haveRev;
+    if (!depot || !rev || !/^[1-9]\d*$/.test(rev))
+      throw new Error(
+        "Sync a submitted file revision before pinning its line origins.",
+      );
+    const [meta] = await this.s.query(cwd, ["files", depot + "#" + rev]);
+    if (
+      meta?.depotFile !== depot ||
+      meta.rev !== rev ||
+      !/^[1-9]\d*$/.test(meta.change) ||
+      !/^(text|unicode|utf\d+)/.test(meta.type) ||
+      /delete|purge/.test(meta.action)
+    )
+      throw new Error("Select a submitted text revision with file contents.");
+    const base = await this.annotationRows(cwd, depot, rev);
+    const lastHave = working ? await workingFile() : undefined;
+    await checkScope();
+    if (
+      doc.isClosed ||
+      doc.version !== version ||
+      have?.haveRev !== lastHave?.haveRev ||
+      have?.depotFile !== lastHave?.depotFile
+    )
+      throw new Error(
+        "The file changed while reading its origin. Pin the selection again.",
+      );
+    const headerLines = uri.scheme === "p4-annotate" ? 1 : 0;
+    if (!working) {
+      // An open virtual document can outlive its P4 connection.
+      const contentLines =
+        doc.lineCount -
+        Number(doc.lineAt(doc.lineCount - 1).text === "") -
+        headerLines;
+      if (
+        contentLines !== base.length ||
+        base.some((row, i) => {
+          const text = row.data.replace(/\r?\n$/, "");
+          const visible = doc.lineAt(i + headerLines).text;
+          return headerLines ? !visible.endsWith(" " + text) : visible !== text;
+        })
+      )
+        throw new Error(
+          "Reopen this revision in the current Perforce connection before pinning.",
+        );
+    }
+    const rows = working ? workingOriginRows(doc, base) : base;
+    return {
+      kind: "lineOrigins" as const,
+      view: working ? ("working" as const) : ("snapshot" as const),
+      depotFile: depot,
+      snapshotRevision: Number(rev),
+      snapshotChange: meta.change,
+      ...selectedOrigins(selections, rows, headerLines),
+    };
+  }
+
   private async origins(cwd: string, depot: string, rev: string) {
     const [origins, log] = await Promise.all([
-      this.s.query(cwd, ["annotate", "-I", "-c", "-u", depot + "#" + rev]),
+      this.annotationRows(cwd, depot, rev),
       this.list(cwd, depot + "#" + rev, 100).catch(() => []),
     ]);
     const subjects = new Map(log.map((r) => [r.change, firstLine(r.desc)]));
-    return origins
-      .filter((r) => r.lower && r.data !== undefined)
-      .map((r) => ({ ...r, subject: subjects.get(r.lower) ?? "" }) as Row);
+    return origins.map(
+      (r) => ({ ...r, subject: subjects.get(r.lower) ?? "" }) as Row,
+    );
   }
   async annotate(uri?: v.Uri, step = 0) {
     const f = await this.file(uri);
@@ -644,17 +758,7 @@ export class History
     if (layout?.source !== source || layout.version !== document.version) {
       let rows = source;
       if (working?.rows) {
-        const base = working.rows;
-        const text = Array.from(
-          { length: document.lineCount },
-          (_, i) => document.lineAt(i).text,
-        );
-        const map = lineMap(
-          base.map((r) => r.data.replace(/\r?\n$/, "")),
-          text,
-        );
-        if (text.at(-1) === "") map.pop();
-        rows = Array.from(map, (i) => (i === undefined ? undefined : base[i]));
+        rows = workingOriginRows(document, working.rows);
         this.attribution.set(key, rows);
       }
       const lines: OriginBlock[] = [];
