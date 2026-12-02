@@ -1,6 +1,6 @@
 import * as v from "vscode";
 import { compareFolders, folderDiff } from "./folders";
-import { Session } from "./session";
+import { Session, revisionData, revisionUri } from "./session";
 import { TimeLapse } from "./timeLapse";
 import { History } from "./history";
 import { Views, Item, searchChanges } from "./views";
@@ -18,6 +18,8 @@ import { ChangeEditor } from "./changeEditor";
 import { Scm } from "./scm";
 import { WorkspaceHub } from "./workspaceHub";
 import { streamMap } from "./streams";
+import { openIntegrationHistory } from "./integrations";
+import { stageIntegration } from "./stageIntegration";
 import { localSpec, run, type Row } from "./p4";
 
 export function activate(context: v.ExtensionContext) {
@@ -196,6 +198,47 @@ export function activate(context: v.ExtensionContext) {
     await s.connect(s.cwd);
   });
   reg("filterOwners", () => workspace.pickOwners());
+  reg("newBranch", async () => {
+    const cwd = await s.directory();
+    if (cwd) return actions.newBranch(cwd);
+  });
+  reg("duplicateBranch", async (node: Item) => {
+    const cwd = await s.directory();
+    if (cwd && node?.kind === "branch")
+      return actions.newBranch(cwd, node.value);
+  });
+  reg("stageIntegration", (node: Item) => {
+    if (node?.integration)
+      return stageIntegration(s, actions, node.integration);
+  });
+  reg("compareIntegration", async (targetOrItem: Item | Item["incoming"]) => {
+    const file =
+      targetOrItem instanceof Item ? targetOrItem.incoming : targetOrItem;
+    if (!file || file.generation !== s.generation || file.cwd !== s.cwd)
+      throw new Error("Refresh the branch preview and select a file.");
+    const incoming = revisionUri(file.cwd, file.source, "#" + file.endFromRev);
+    revisionData(incoming);
+    revisionData(revisionUri(file.cwd, file.target, ""));
+    const [target] = await s.query(file.cwd, ["files", file.target + "#head"]);
+    if (!target?.rev && !["branch", "add", "move/add"].includes(file.action))
+      throw new Error(
+        "The target revision is unavailable. Refresh the branch preview.",
+      );
+    const base = target?.rev ? "#" + target.rev : "";
+    const title =
+      file.target +
+      (base || " (new)") +
+      " ↔ " +
+      file.source +
+      "#" +
+      file.endFromRev;
+    return v.commands.executeCommand(
+      "vscode.diff",
+      revisionUri(file.cwd, file.target, base),
+      incoming,
+      title,
+    );
+  });
   reg("more", (view: string, key: string) =>
     (view === "workspace" ? workspace : changes).more(key),
   );
@@ -227,7 +270,9 @@ export function activate(context: v.ExtensionContext) {
           id: scm.changeId(target),
           mode:
             target.resourceStates.length > 0 &&
-            target.resourceStates.every((file) => file.contextValue === "p4Shelved")
+            target.resourceStates.every(
+              (file) => file.contextValue === "p4Shelved",
+            )
               ? ("shelved" as const)
               : ("pending" as const),
         };
@@ -400,15 +445,13 @@ export function activate(context: v.ExtensionContext) {
         .show();
   });
   reg("log", () => out.show());
-  reg("integrations", async (uri?: v.Uri) => {
-    const { cwd, depot } = await h.file(uri);
-    const result = await s.raw(cwd, ["integrated", depot]);
-    await v.window.showTextDocument(
-      await v.workspace.openTextDocument({
-        content: result || "No integration history.",
-        language: "plaintext",
-      }),
+  reg("integrations", async (target?: v.Uri | Item) => {
+    if (target instanceof Item && target.kind === "depotFile")
+      return openIntegrationHistory(s, s.cwd, target.value);
+    const { cwd, depot } = await h.file(
+      target instanceof v.Uri ? target : undefined,
     );
+    return openIntegrationHistory(s, cwd, depot);
   });
   reg("syncDepot", async (n: Item) => {
     const cwd = await s.directory();
@@ -482,6 +525,7 @@ export function activate(context: v.ExtensionContext) {
     workspace,
     workspaceHub,
     actions,
+    stageIntegration: stageIntegration.bind(null, s, actions),
     scm,
     openReview: review.bind(null, s),
     reviewSides: sides.bind(null, s),

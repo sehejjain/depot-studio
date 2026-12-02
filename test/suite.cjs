@@ -568,6 +568,10 @@ exports.run = async function () {
   await require("./changeEditor.cjs").testChangeEditor(api, cwd);
   await require("./annotation.cjs").testAnnotation(api, cwd);
   await require("./workspaceHub.cjs").testWorkspaceHub(api, cwd);
+  await require("./branchSpec.cjs").testBranchSpec(api, cwd);
+  await require("./branchFlow.cjs").testBranchFlow(api, cwd);
+  await require("./integrations.cjs").checkIntegrations(api, file);
+  await require("./stageIntegration.cjs").testStageIntegration(api, cwd);
   token.dispose();
   console.log("P4 Workbench extension host checks passed.");
 };

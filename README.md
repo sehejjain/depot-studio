@@ -28,7 +28,7 @@ Only the expanded client is searched. Discovery includes nested folders and skip
 
 - **P4 Annotate** (person icon in the editor) puts the changelist number beside each block of lines. Select a line to highlight every block from its change. **Selected Line Origin** in Source Control shows the full author, date, description subject and block number. Use the arrow to jump to the next block or select the subject to open the change. Edited lines show *Local* in the gutter and *Working copy* in the inspector.
 - **Perforce History** (history icon in the editor) follows the active file in Source Control. Select a revision to compare it with its predecessor. Use **Open Changelist Details** on a revision to read the full description and see the other files submitted with it. The history list remains available while reading a spec or a search tab. **Open Perforce File Timeline** also shows the file in VS Code’s Explorer Timeline.
-- **Compare Two Revisions**, **Compare Working File with Synced Revision**, and **Compare Working File with Head** open the native diff editor. **Show File Integration History** lists branch and merge records.
+- **Compare Two Revisions**, **Compare Working File with Synced Revision**, and **Compare Working File with Head** open the native diff editor. **Show File Integration History** opens the submitted integration records for a workspace or depot file. Inspect the contributing revisions, compare the two files, or open the associated changelist.
 - **Compare Folders** accepts any pairing of local and depot directories. It matches relative paths and opens added, edited and deleted text files in the native multi-file diff editor. Each side supports up to 2,000 files. Binary files and files over 8 MiB are omitted from text comparison and reported. Local traversal skips symbolic links, Git metadata and Perforce server metadata.
 
 ### Open Time-Lapse
@@ -50,6 +50,17 @@ Use the pencil on a numbered changelist to edit its complete Perforce specificat
 **Perforce Changelists** groups submitted changes and shelves. Expand a changelist to see its files or compare a shelved file with the working copy. **Find Changelists** opens a searchable tab for submitted changes, pending changes, shelves and changelist numbers. Expand a result for its full description or open its diff and return to the same results. File selections for sync, reconcile and resolve also stay open with their filters and checkboxes when you switch tabs.
 
 Choose **Open Changelist Details** from a changelist’s context menu for the full description, linked jobs, filterable file table or review URL. Set **Code Review URL** to copy links to your team’s P4 Code Review server.
+
+## Work with branch mappings
+
+In **Source Control → Perforce Workspace → Branch mappings**, use **New Branch Mapping** to start a specification, or right-click an existing mapping and choose **Duplicate Branch Mapping**. Review the depot paths in the native text editor, then run **Apply Edited Specification** to save the mapping to Perforce.
+
+Expand a mapping and choose **Forward** to follow the view from left to right, or **Reverse** to go from right to left. Each direction has two views.
+
+- **Outstanding changelists** shows submitted source changes with revisions still to integrate. Expand a change to inspect its files, or use **Open Changelist Diff** to review the whole submission. A changelist can include files outside this branch mapping.
+- **Preview integration** asks Perforce which target files the connected workspace would open. Select a file to read the incoming source revision. Selecting a deletion shows the content that would be removed. Use **Compare Target with Incoming Revision** to compare the submitted target with that source. A new target has an empty left side.
+
+To work on a previewed file, right-click it and choose **Open for Integration in Changelist**. Select a numbered pending changelist and confirm the file. The action opens the target at the reviewed source revision. Use the resolve preview for any pending merges, then review and submit the changelist when ready. If the client view excludes a target, the preview shows Perforce’s diagnostic. [Branch integration](https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/p4_integrate.html) · [Outstanding changelists](https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/p4_interchanges.html)
 
 ## Manage a workspace
 
