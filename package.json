@@ -2,7 +2,7 @@
   "name": "p4-workbench",
   "displayName": "P4 Workbench",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.7.0",
+  "version": "0.8.0-preview.1",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
@@ -213,6 +213,12 @@
       {
         "command": "p4Workbench.reopen",
         "title": "Move File to Changelist…",
+        "category": "P4 Workbench",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "p4Workbench.moveFiles",
+        "title": "Move Selected Files to Changelist…",
         "category": "P4 Workbench",
         "icon": "$(arrow-swap)"
       },
@@ -642,6 +648,10 @@
       ],
       "commandPalette": [
         {
+          "command": "p4Workbench.moveFiles",
+          "when": "false"
+        },
+        {
           "command": "p4Workbench.refreshWorkspaceHub",
           "when": "false"
         },
@@ -840,6 +850,11 @@
           "command": "p4Workbench.reopen",
           "when": "scmProvider == p4Workbench && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection",
           "group": "inline@2"
+        },
+        {
+          "command": "p4Workbench.moveFiles",
+          "when": "scmProvider == p4Workbench && scmResourceState =~ /^p4(Opened|Deleted)$/",
+          "group": "2_workspace@1"
         },
         {
           "command": "p4Workbench.revert",

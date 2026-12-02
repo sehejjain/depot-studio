@@ -577,6 +577,9 @@ exports.run = async function () {
   await require("./stageIntegration.cjs").testStageIntegration(api, cwd);
   await require("./lineContext.cjs").testLineContext(api, cwd);
   await require("./shelfReview.cjs").checkShelfReview(api, file);
+  await require("./pendingDiffBatch.cjs").checkPendingDiffBatch(api, file);
+  await require("./scmRefresh.cjs").checkScmRefresh(api, cwd);
+  await require("./moveFiles.cjs").testMoveFiles(api, cwd);
   token.dispose();
   console.log("P4 Workbench extension host checks passed.");
 };

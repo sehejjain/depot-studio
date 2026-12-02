@@ -14,6 +14,8 @@ export class Session {
   cwd = "";
   info: Row = {};
   generation = 0;
+  connectionId = 0;
+  connectionKey = "";
   readonly changed = new v.EventEmitter<void>();
   readonly pages: SelectionPages;
   constructor(
@@ -83,14 +85,21 @@ export class Session {
       throw new Error(
         "P4 could not identify a client workspace. Check P4CLIENT and P4CONFIG, then reconnect.",
       );
-    if (
-      this.cwd &&
-      (dir !== this.cwd ||
-        info.clientName !== this.info.clientName ||
-        info.serverAddress !== this.info.serverAddress ||
-        info.userName !== this.info.userName)
-    )
-      this.pages.dispose();
+    const connectionKey = JSON.stringify([
+      dir,
+      info.serverAddress,
+      info.serverID,
+      info.serverRoot,
+      info.userName,
+      info.clientName,
+      info.clientRoot,
+      info.clientStream,
+    ]);
+    if (connectionKey !== this.connectionKey) {
+      if (this.cwd) this.pages.dispose();
+      this.connectionKey = connectionKey;
+      this.connectionId++;
+    }
     this.cwd = dir;
     this.info = info;
     this.generation++;

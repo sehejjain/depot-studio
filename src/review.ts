@@ -46,12 +46,42 @@ export async function reviewData(
   return { details, files, mode };
 }
 
-async function localFile(s: Session, cwd: string, depot: string) {
-  const where = await s.query(cwd, ["where", depot]);
-  const r = where.at(-1);
+const otherClient =
+  "Open this changelist in its owning client, or review its shelf.";
+
+function mappedFile(depot: string, r?: Row, owner?: string) {
   if (!r?.path || r.unmap !== undefined)
-    throw new Error("This depot file is outside the current client mapping.");
+    throw new Error(
+      "This depot file is outside the current client mapping: " + depot,
+    );
+  if (owner && !r.clientFile?.startsWith("//" + owner + "/"))
+    throw new Error(otherClient);
   return v.Uri.file(r.path);
+}
+
+async function checkPendingClient(s: Session, cwd: string, client: string) {
+  const current = cwd === s.cwd ? s.info : (await s.query(cwd, ["info"]))[0];
+  if (client !== current?.clientName) throw new Error(otherClient);
+}
+
+function usesWorkingFile(mode: Mode, file: Row) {
+  return mode === "pending" && !/delete/.test(file.action);
+}
+
+function revisionSides(
+  cwd: string,
+  id: string,
+  mode: Mode,
+  file: Row,
+  working?: v.Uri,
+) {
+  const depot = file.depotFile;
+  const pair = revisionPair(file, mode !== "submitted", id);
+  return [
+    revisionUri(cwd, depot, pair.before),
+    working ??
+      revisionUri(cwd, depot, mode === "shelved" ? "@=" + id : pair.after),
+  ] as const;
 }
 
 export async function sides(
@@ -64,27 +94,19 @@ export async function sides(
   localShelf = false,
 ) {
   const depot = file.depotFile;
-  if (localShelf)
-    return [
-      revisionUri(cwd, depot, "@=" + id),
-      await localFile(s, cwd, depot),
-    ] as const;
-  const pair = revisionPair(file, mode !== "submitted", id);
-  if (
-    mode === "pending" &&
-    client !==
-      (cwd === s.cwd
-        ? s.info.clientName
-        : (await s.query(cwd, ["info"]))[0].clientName)
-  )
-    throw new Error(
-      "Open this changelist in its owning client, or review its shelf.",
+  if (mode === "pending" && !localShelf)
+    await checkPendingClient(s, cwd, client);
+  if (localShelf || usesWorkingFile(mode, file)) {
+    const working = mappedFile(
+      depot,
+      (await s.query(cwd, ["where", depot])).at(-1),
+      localShelf ? undefined : client,
     );
-  const after =
-    mode === "pending" && !/delete/.test(file.action)
-      ? await localFile(s, cwd, depot)
-      : revisionUri(cwd, depot, mode === "shelved" ? "@=" + id : pair.after);
-  return [revisionUri(cwd, depot, pair.before), after] as const;
+    if (localShelf)
+      return [revisionUri(cwd, depot, "@=" + id), working] as const;
+    return revisionSides(cwd, id, mode, file, working);
+  }
+  return revisionSides(cwd, id, mode, file);
 }
 
 export async function openChangeDiff(
@@ -94,6 +116,7 @@ export async function openChangeDiff(
   requested: Mode = "submitted",
   data?: Awaited<ReturnType<typeof reviewData>>,
 ) {
+  const generation = s.generation;
   const { details, files, mode } =
     data ?? (await reviewData(s, cwd, id, requested));
   if (!files.length) {
@@ -102,11 +125,42 @@ export async function openChangeDiff(
     );
     return;
   }
-  const changes = [];
-  for (const file of files) {
-    const [left, right] = await sides(s, cwd, id, mode, file, details.client);
-    changes.push([v.Uri.file(file.depotFile), left, right]);
+  const mappings = new Map<string, Row>();
+  if (mode === "pending") {
+    await checkPendingClient(s, cwd, details.client);
+    const depots = files
+      .filter((file) => usesWorkingFile(mode, file))
+      .map((file) => file.depotFile);
+    if (
+      depots.some((depot) => !depot.startsWith("//") || /[\r\n\0]/.test(depot))
+    )
+      throw new Error("The changelist contains an invalid depot file path.");
+    // Bound each tagged response even when the changelist spans many directories.
+    const batchSize = 256;
+    for (
+      let start = 0;
+      start < depots.length && generation === s.generation;
+      start += batchSize
+    ) {
+      const rows = await s.query(cwd, ["-x", "-", "where"], {
+        input: depots.slice(start, start + batchSize).join("\n") + "\n",
+      });
+      // An override can emit an unmap and a mapping for the same depot file.
+      for (const row of rows) mappings.set(row.depotFile, row);
+    }
   }
+  if (generation !== s.generation)
+    throw new Error(
+      "The Perforce workspace changed. Open the comparison again.",
+    );
+  const changes = files.map((file) => {
+    const depot = file.depotFile;
+    const working = usesWorkingFile(mode, file)
+      ? mappedFile(depot, mappings.get(depot), details.client)
+      : undefined;
+    const [left, right] = revisionSides(cwd, id, mode, file, working);
+    return [v.Uri.file(depot), left, right];
+  });
   await v.commands.executeCommand(
     "vscode.changes",
     id === "default" ? "Default changelist" : "#" + id,

@@ -16,6 +16,7 @@ import { FileSync } from "./sync";
 import { FileHistory } from "./fileHistory";
 import { ChangeEditor } from "./changeEditor";
 import { Scm } from "./scm";
+import { moveFiles } from "./moveFiles";
 import { WorkspaceHub } from "./workspaceHub";
 import { streamMap } from "./streams";
 import { openIntegrationHistory } from "./integrations";
@@ -148,6 +149,9 @@ export function activate(context: v.ExtensionContext) {
       if (focused) void fileSync.update();
     }),
     v.window.onDidChangeTextEditorSelection((e) => h.selection(e.textEditor)),
+    v.window.onDidChangeTextEditorVisibleRanges(({ textEditor }) =>
+      h.paintVisibleOrigins(textEditor),
+    ),
     v.window.onDidChangeActiveTextEditor(
       (e) => void fileSync.update(e?.document.uri),
     ),
@@ -299,6 +303,7 @@ export function activate(context: v.ExtensionContext) {
     if (args)
       return openFileDiff(s, args[0], args[1], args[2], args[3], args[4], true);
   });
+  reg("moveFiles", (...states) => moveFiles(s, actions, states));
   reg("submitDefault", (control?: v.SourceControl) =>
     scm.submitDefault(actions, control),
   );

@@ -43,6 +43,8 @@ Open **Source Control** and select the Perforce repository. Each pending changel
 
 Shelved files appear in their numbered changelist with an S badge. If a file is both open and shelved, each version has its own row. Select the shelf row to compare it with its depot base, or choose **Compare Shelf with Working File** from its context menu. The repository badge counts opened files.
 
+Select one or more opened files in Source Control and choose **Move Selected Files to Changelist…** to move them to the default changelist or one of your numbered pending changelists. Review the selected paths before applying. A rename moves as a pair, even if you selected only one side. Existing shelves and unsaved editor text stay in place.
+
 Choose **Replace Shelved Files…** on a changelist with a shelf to review what will enter, leave, or stay on the shelf. A file reopened in another changelist leaves the old shelf even if it is still on disk. Select a text file for a diff, then return to the review to confirm the replacement. Refresh the review if the saved files or shelf changed while it was open.
 
 When the default changelist contains files, type a description in the Perforce Source Control input and press **Ctrl+Enter** (**Cmd+Enter** on macOS) to submit the default changelist. Confirm the file list before submission. Numbered changelists use their own descriptions.

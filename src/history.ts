@@ -27,6 +27,52 @@ type OriginLayout = {
   width: string;
 };
 
+type LineSpan = { start: number; end: number };
+
+function visibleOriginSpans(editor: v.TextEditor, lineCount: number) {
+  // Keep a small gutter buffer when scrolling. Folded editors can expose
+  // several disjoint ranges, and their buffers can overlap.
+  const padding = 20;
+  const spans: LineSpan[] = [];
+  for (const range of [...editor.visibleRanges].sort(
+    (a, b) => a.start.line - b.start.line,
+  )) {
+    const start = Math.max(0, range.start.line - padding);
+    const end = Math.min(lineCount - 1, range.end.line + padding);
+    if (start > end) continue;
+    const last = spans.at(-1);
+    if (last && start <= last.end + 1) last.end = Math.max(last.end, end);
+    else spans.push({ start, end });
+  }
+  return spans;
+}
+
+function originMark(layout: OriginLayout, line: number, id?: string) {
+  const block = layout.lines[line];
+  const selected = id !== undefined && block.id === id;
+  const label = block.id ? "#" + block.id : "Local";
+  const color = selected
+    ? "editor.foreground"
+    : block.id
+      ? "descriptionForeground"
+      : "gitDecoration.modifiedResourceForeground";
+  return {
+    range: new v.Range(line, 0, line, 0),
+    renderOptions: {
+      before: {
+        contentText:
+          (selected ? "▎" : " ") + (block.start === line ? label : " "),
+        width: layout.width,
+        fontWeight: selected ? "bold" : "normal",
+        color: new v.ThemeColor(color),
+        backgroundColor: selected
+          ? new v.ThemeColor("editor.wordHighlightBackground")
+          : undefined,
+      },
+    },
+  };
+}
+
 export class History
   implements v.TextDocumentContentProvider, v.TimelineProvider
 {
@@ -44,7 +90,7 @@ export class History
   private readonly layouts = new Map<string, OriginLayout>();
   private readonly painted = new WeakMap<
     v.TextEditor,
-    { layout: OriginLayout; id?: string }
+    { layout: OriginLayout; id?: string; spans: LineSpan[] }
   >();
   private inspecting = false;
   private inspectedBlock?: OriginBlock;
@@ -692,41 +738,36 @@ export class History
     for (const editor of v.window.visibleTextEditors)
       if (editor.document.uri.toString() === key) this.paint(editor);
   }
+  paintVisibleOrigins(editor: v.TextEditor) {
+    const key = editor.document.uri.toString();
+    const layout = this.layouts.get(key);
+    if (!layout || this.focused.has(key)) return;
+    const id = layout.lines[editor.selection.active.line]?.id;
+    const spans = visibleOriginSpans(editor, layout.lines.length);
+    const previous = this.painted.get(editor);
+    if (
+      previous?.layout === layout &&
+      previous.id === id &&
+      previous.spans.length === spans.length &&
+      spans.every(
+        (span, i) =>
+          previous.spans[i].start === span.start &&
+          previous.spans[i].end === span.end,
+      )
+    )
+      return;
+    const marks: v.DecorationOptions[] = [];
+    for (const span of spans)
+      for (let line = span.start; line <= span.end; line++)
+        marks.push(originMark(layout, line, id));
+    editor.setDecorations(this.marks, marks);
+    this.painted.set(editor, { layout, id, spans });
+  }
   selection(editor: v.TextEditor) {
     const key = editor.document.uri.toString();
     if (editor === v.window.activeTextEditor) this.activeEditor(editor);
     if (!this.focused.has(key)) {
-      const layout = this.layouts.get(key);
-      if (!layout) return;
-      const id = layout.lines[editor.selection.active.line]?.id;
-      const previous = this.painted.get(editor);
-      if (previous?.layout === layout && previous.id === id) return;
-      const marks = layout.lines.map((block, i) => {
-        const selected = id !== undefined && block.id === id;
-        const label = block.id ? "#" + block.id : "Local";
-        const color = selected
-          ? "editor.foreground"
-          : block.id
-            ? "descriptionForeground"
-            : "gitDecoration.modifiedResourceForeground";
-        return {
-          range: new v.Range(i, 0, i, 0),
-          renderOptions: {
-            before: {
-              contentText:
-                (selected ? "▎" : " ") + (block.start === i ? label : " "),
-              width: layout.width,
-              fontWeight: selected ? "bold" : "normal",
-              color: new v.ThemeColor(color),
-              backgroundColor: selected
-                ? new v.ThemeColor("editor.wordHighlightBackground")
-                : undefined,
-            },
-          },
-        };
-      });
-      editor.setDecorations(this.marks, marks);
-      this.painted.set(editor, { layout, id });
+      this.paintVisibleOrigins(editor);
       return;
     }
     const index = editor.selection.active.line;
