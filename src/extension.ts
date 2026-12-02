@@ -199,9 +199,14 @@ export function activate(context: v.ExtensionContext) {
       );
     }),
     v.window.onDidChangeWindowState(({ focused }) => {
-      if (focused && !wasFocused) descriptions.request();
+      // VS Code also emits this event when activity changes in the focused window.
+      if (focused === wasFocused) return;
       wasFocused = focused;
-      if (focused) void fileSync.update();
+      if (focused) {
+        connection.onWindowFocus();
+        descriptions.request();
+        void fileSync.update();
+      }
     }),
     v.window.onDidEndTerminalShellExecution(({ execution, exitCode }) => {
       if (

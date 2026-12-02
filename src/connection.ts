@@ -178,11 +178,10 @@ export class Connection implements v.Disposable {
       v.workspace.onDidGrantWorkspaceTrust(() => {
         void this.discover();
       }),
-      v.window.onDidChangeWindowState(({ focused }) => {
-        if (focused && this.state && Date.now() - this.lastCheck > 10000)
-          void this.refresh();
-      }),
     ];
+  }
+  onWindowFocus() {
+    if (this.state && Date.now() - this.lastCheck > 10000) void this.refresh();
   }
   dispose() {
     this.disposed = true;
