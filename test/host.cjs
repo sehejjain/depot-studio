@@ -54,12 +54,19 @@ async function main() {
         "window.restoreWindows": "none",
       }),
     );
+    const sibling = path.join(f.base, "settings-sibling");
+    fs.mkdirSync(sibling);
+    const workspace = path.join(f.base, "test.code-workspace");
+    fs.writeFileSync(
+      workspace,
+      JSON.stringify({ folders: [{ path: f.root }, { path: sibling }] }),
+    );
     await runTests({
       vscodeExecutablePath: executable,
       extensionDevelopmentPath: dev,
       extensionTestsPath: path.join(__dirname, "suite.cjs"),
       launchArgs: [
-        f.root,
+        workspace,
         ...args,
         "--disable-gpu",
         "--disable-crash-reporter",

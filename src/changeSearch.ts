@@ -59,6 +59,7 @@ function searchArgs(query: Search, info: Row, limit: number) {
 
 type Result = {
   id: string;
+  hasShelf: boolean;
   mode: Mode;
   desc: string;
   author: string;
@@ -66,7 +67,10 @@ type Result = {
   time: string;
 };
 
-export async function searchChanges(s: Session) {
+export async function searchChanges(
+  s: Session,
+  unshelve: (id: string) => Promise<void>,
+) {
   const cwd = await s.directory();
   if (!cwd) return;
   const existing = pages.get(s);
@@ -76,6 +80,7 @@ export async function searchChanges(s: Session) {
   }
 
   const info = s.info;
+  const connectionId = s.connectionId;
   const media = v.Uri.joinPath(s.state.extensionUri, "media");
   const panel = v.window.createWebviewPanel(
     "p4Workbench.changeSearch",
@@ -88,13 +93,7 @@ export async function searchChanges(s: Session) {
   );
   pages.set(s, panel);
   const connection = s.changed.event(() => {
-    if (
-      s.cwd !== cwd ||
-      ["clientName", "userName", "serverAddress", "serverID"].some(
-        (key) => s.info[key] !== info[key],
-      )
-    )
-      panel.dispose();
+    if (s.connectionId !== connectionId) panel.dispose();
   });
 
   let query = initial,
@@ -133,6 +132,7 @@ export async function searchChanges(s: Session) {
         .filter((r) => /^[1-9]\d*$/.test(r.change))
         .map((r) => ({
           id: r.change,
+          hasShelf: next.mode === "shelved" || r.shelved !== undefined,
           desc: (r.desc || "").trim(),
           author: r.user,
           client: r.client,
@@ -177,6 +177,13 @@ export async function searchChanges(s: Session) {
       } else if (message.action === "open") {
         const row = rows.find((row) => row.id === message.id);
         if (row) await openChangeDiff(s, cwd, row.id, row.mode);
+      } else if (
+        message.action === "unshelve" &&
+        !request &&
+        connectionId === s.connectionId
+      ) {
+        const row = rows.find((r) => r.id === message.id && r.hasShelf);
+        if (row) await unshelve(row.id);
       }
     } catch (reason) {
       if (pages.get(s) !== panel) return;

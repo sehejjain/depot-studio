@@ -14,7 +14,14 @@ export class Session {
   cwd = "";
   info: Row = {};
   generation = 0;
+  connectionId = 0;
+  connectionKey = "";
   readonly changed = new v.EventEmitter<void>();
+  readonly connectionChanged = new v.EventEmitter<{
+    cwd: string;
+    info?: Row;
+  }>();
+  connectAttempt = 0;
   readonly pages: SelectionPages;
   constructor(
     readonly state: v.ExtensionContext,
@@ -48,6 +55,7 @@ export class Session {
     return run(this.exe, this.validate(cwd), args, options);
   }
   async connect(dir?: string) {
+    const attempt = ++this.connectAttempt;
     if (!dir) {
       const active = v.window.activeTextEditor?.document.uri;
       const roots = v.workspace.workspaceFolders ?? [];
@@ -78,24 +86,43 @@ export class Session {
             )?.dir;
     }
     if (!dir) return;
-    const [info] = await this.query(dir, ["info"], { timeout: 15000 });
+    try {
+      const [info] = await this.query(dir, ["info"], { timeout: 15000 });
+      if (attempt !== this.connectAttempt) return;
+      await this.useConnection(dir, info);
+    } catch (error) {
+      if (attempt === this.connectAttempt && (!this.cwd || this.cwd === dir))
+        this.connectionChanged.fire({ cwd: dir });
+      throw error;
+    }
+  }
+  async useConnection(dir: string, info: Row | undefined) {
     if (!info?.clientRoot)
       throw new Error(
         "P4 could not identify a client workspace. Check P4CLIENT and P4CONFIG, then reconnect.",
       );
-    if (
-      this.cwd &&
-      (dir !== this.cwd ||
-        info.clientName !== this.info.clientName ||
-        info.serverAddress !== this.info.serverAddress ||
-        info.userName !== this.info.userName)
-    )
-      this.pages.dispose();
+    const connectionKey = JSON.stringify([
+      dir,
+      info.serverAddress,
+      info.serverID,
+      info.serverRoot,
+      info.userName,
+      info.clientName,
+      info.clientRoot,
+      info.clientStream,
+    ]);
+    if (connectionKey !== this.connectionKey) {
+      if (this.cwd) this.pages.dispose();
+      this.connectionKey = connectionKey;
+      this.connectionId++;
+    }
     this.cwd = dir;
     this.info = info;
     this.generation++;
     await this.state.workspaceState.update("directory", dir);
+    if (this.cwd !== dir || this.info !== info) return;
     this.changed.fire();
+    this.connectionChanged.fire({ cwd: dir, info });
   }
   async directory() {
     if (!this.cwd) await this.connect();

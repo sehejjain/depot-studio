@@ -2,6 +2,11 @@ import * as v from "vscode";
 import { compareFolders, folderDiff } from "./folders";
 import { Session, revisionData, revisionUri } from "./session";
 import { TimeLapse } from "./timeLapse";
+import { Connection } from "./connection";
+import { FileAutomation } from "./fileAutomation";
+import { effectiveSettings, inspectSettings } from "./settings";
+import { revertOpened } from "./revertOpened";
+import { renameChangelist } from "./changelistActions";
 import { History } from "./history";
 import { Views, Item, searchChanges } from "./views";
 import {
@@ -15,7 +20,8 @@ import { Actions, confirm } from "./actions";
 import { FileSync } from "./sync";
 import { FileHistory } from "./fileHistory";
 import { ChangeEditor } from "./changeEditor";
-import { Scm } from "./scm";
+import { Scm, openScmDiff } from "./scm";
+import { moveFiles } from "./moveFiles";
 import { WorkspaceHub } from "./workspaceHub";
 import { streamMap } from "./streams";
 import { openIntegrationHistory } from "./integrations";
@@ -38,7 +44,8 @@ export function activate(context: v.ExtensionContext) {
   const changes = new Views(s, "changes"),
     workspace = new Views(s, "workspace");
   const status = v.window.createStatusBarItem(v.StatusBarAlignment.Left, 30);
-  status.command = "p4Workbench.connect";
+  const connection = new Connection(s, status);
+  const fileAutomation = new FileAutomation(s);
   const reg = (id: string, fn: (...args: any[]) => any) => {
     context.subscriptions.push(
       v.commands.registerCommand(
@@ -53,19 +60,28 @@ export function activate(context: v.ExtensionContext) {
       ),
     );
   };
-  for (const [id, view] of [
-    ["changes", changes],
-    ["workspace", workspace],
-  ] as const) {
-    context.subscriptions.push(
-      v.window.createTreeView("p4Workbench." + id, {
-        treeDataProvider: view,
-        showCollapseAll: true,
-      }),
-      view.event,
-    );
-  }
+  const changeTree = v.window.createTreeView("p4Workbench.changes", {
+    treeDataProvider: changes,
+    showCollapseAll: true,
+  });
   context.subscriptions.push(
+    changeTree,
+    changes.event,
+    workspace.event,
+    v.window.createTreeView("p4Workbench.workspace", {
+      treeDataProvider: workspace,
+      showCollapseAll: true,
+    }),
+    v.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("p4Workbench.changelistOrder"))
+        void scm.refresh().catch((e) => s.report(e));
+      if (event.affectsConfiguration("p4Workbench.showFileSyncStatus"))
+        void fileSync.update();
+      if (event.affectsConfiguration("p4Workbench.treePageSize")) {
+        changes.clear();
+        workspace.clear();
+      }
+    }),
     out,
     reviewContext,
     s.pages,
@@ -89,6 +105,9 @@ export function activate(context: v.ExtensionContext) {
     ),
     fileSync,
     v.window.registerFileDecorationProvider(scm),
+    connection,
+    fileAutomation,
+    s.connectionChanged,
     status,
     v.window.registerWebviewViewProvider(
       "p4Workbench.timeLapseView",
@@ -126,18 +145,6 @@ export function activate(context: v.ExtensionContext) {
       h.refresh();
       void scm.refresh().catch((e) => out.appendLine(String(e)));
       void fileSync.update();
-      status.text = s.info.clientStream
-        ? "$(git-branch) " + s.info.clientStream.split("/").pop()
-        : "$(repo) " + s.info.clientName;
-
-      status.tooltip = [
-        s.info.userName,
-        s.info.clientStream,
-        s.info.serverAddress,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      status.show();
       void v.commands.executeCommand(
         "setContext",
         "p4Workbench.connected",
@@ -148,6 +155,9 @@ export function activate(context: v.ExtensionContext) {
       if (focused) void fileSync.update();
     }),
     v.window.onDidChangeTextEditorSelection((e) => h.selection(e.textEditor)),
+    v.window.onDidChangeTextEditorVisibleRanges(({ textEditor }) =>
+      h.paintVisibleOrigins(textEditor),
+    ),
     v.window.onDidChangeActiveTextEditor(
       (e) => void fileSync.update(e?.document.uri),
     ),
@@ -177,12 +187,14 @@ export function activate(context: v.ExtensionContext) {
       "@ext:sehejjain.p4-workbench",
     ),
   );
+  reg("inspectSettings", (uri?: v.Uri) => inspectSettings(context, s.cwd, uri));
   reg("folders", () => compareFolders(s));
   reg("openWorkspaceHub", async () => {
     await v.commands.executeCommand("setContext", "p4Workbench.hubOpen", true);
     await v.commands.executeCommand("p4Workbench.workspaceHub.focus");
   });
   reg("refreshWorkspaceHub", () => workspaceHub.refresh());
+  reg("connectionStatus", () => connection.open());
   reg("connect", async (dir?: string) => {
     const firstConnection = !context.workspaceState.get("directory");
     await s.connect(typeof dir === "string" ? dir : undefined);
@@ -259,9 +271,38 @@ export function activate(context: v.ExtensionContext) {
       }),
     );
   });
+  const findChanges = () =>
+    searchChanges(s, (id) => actions.unshelveSelected(id));
+  type ShelfTarget =
+    Item | v.SourceControlResourceGroup | v.SourceControlResourceState;
+  const currentShelf = (target: ShelfTarget) => {
+    const shelf =
+      target instanceof Item ? target.shelf : scm.shelfTarget(target);
+    if (!shelf || shelf.connectionId !== s.connectionId)
+      throw new Error(
+        "Refresh the changelist list and select the shelf again.",
+      );
+    return shelf;
+  };
+  reg("unshelveSelected", (target?: ShelfTarget) => {
+    const shelf = target && currentShelf(target);
+    return actions.unshelveSelected(shelf?.change, shelf?.depot);
+  });
+  reg("unshelve", (target?: ShelfTarget) =>
+    actions.change("unshelve", target && currentShelf(target).change),
+  );
+  reg("renameChangelist", (group: v.SourceControlResourceGroup) =>
+    renameChangelist(s, actions, scm.changeId(group)),
+  );
+  reg("revertChangelistFiles", (group: v.SourceControlResourceGroup) =>
+    revertOpened(s, scm.changeId(group)),
+  );
+  reg("revertOpenedFile", (state: import("./moveFiles").OpenedResource) =>
+    revertOpened(s, state?.p4Source?.change, state),
+  );
   reg("review", async (cwd?: string, id?: string, mode?: Mode) => {
     if (!cwd || !id) {
-      await searchChanges(s);
+      await findChanges();
       return;
     }
     return openChangeDiff(s, cwd, String(id), mode);
@@ -299,17 +340,23 @@ export function activate(context: v.ExtensionContext) {
     if (args)
       return openFileDiff(s, args[0], args[1], args[2], args[3], args[4], true);
   });
+  reg("moveFiles", (...states) => moveFiles(s, actions, states));
   reg("submitDefault", (control?: v.SourceControl) =>
     scm.submitDefault(actions, control),
   );
-  reg("search", () => searchChanges(s));
+  reg("search", findChanges);
   reg("map", () => streamMap(s, actions));
   reg("revisionDiff", (cwd: string, r: Row) => h.diff(cwd, r));
   reg("compare", (uri?: v.Uri) => h.compare(uri));
+  reg("openScmDiff", openScmDiff);
   reg("diffHave", (arg?: v.Uri | v.SourceControlResourceState) => {
-    if (arg && "resourceUri" in arg && arg.command?.command === "vscode.diff")
+    if (
+      arg &&
+      "resourceUri" in arg &&
+      arg.command?.command === "p4Workbench.openScmDiff"
+    )
       return v.commands.executeCommand(
-        "vscode.diff",
+        arg.command.command,
         ...(arg.command.arguments ?? []),
       );
     return h.working(
@@ -324,12 +371,26 @@ export function activate(context: v.ExtensionContext) {
     fileHistory.open(resourceUri(target)),
   );
   reg("moreFileHistory", () => fileHistory.more());
+  reg("fileHistoryCompareWorking", (item: v.TreeItem) =>
+    fileHistory.compareWorking(item),
+  );
   reg("fileHistoryDetails", (item: v.TreeItem) => fileHistory.details(item));
   reg("fileTimeline", async (target?: v.Uri | v.SourceControlResourceState) => {
     const uri = resourceUri(target) ?? v.window.activeTextEditor?.document.uri;
     if (!uri) throw new Error("Select a Perforce file to open its timeline.");
     if (!s.cwd) await s.directory();
     if (s.cwd) return v.commands.executeCommand("files.openTimeline", uri);
+  });
+  reg("annotateLine", (target?: v.Uri | v.SourceControlResourceState) =>
+    h.annotateMode(resourceUri(target), true),
+  );
+  reg("annotateFile", (target?: v.Uri | v.SourceControlResourceState) =>
+    h.annotateMode(resourceUri(target), false),
+  );
+  reg("revealOrigin", async (arg?: Parameters<History["originTarget"]>[0]) => {
+    const origin = await h.originTarget(arg);
+    if (origin)
+      return changes.revealSubmitted(changeTree, origin.cwd, origin.change);
   });
   reg("p4Annotate", (target?: v.Uri | v.SourceControlResourceState) =>
     h.toggleWorking(resourceUri(target), true),
@@ -349,7 +410,10 @@ export function activate(context: v.ExtensionContext) {
   reg("previous", () => timeLapse.step(-1));
   reg("next", () => timeLapse.step(1));
   reg("nextOriginBlock", () => h.nextBlock());
-  reg("origin", () => h.origin());
+  reg("origin", (arg?: Parameters<History["origin"]>[0]) => h.origin(arg));
+  reg("hideAnnotations", (target?: v.Uri | v.SourceControlResourceState) =>
+    h.hideAnnotations(resourceUri(target)),
+  );
   reg("copyDepot", async (uri?: v.Uri) => {
     const { depot, rev } = await h.file(uri);
     await v.env.clipboard.writeText(depot + (rev ? "#" + rev : ""));
@@ -388,7 +452,6 @@ export function activate(context: v.ExtensionContext) {
     "shelve",
     "replaceShelf",
     "deleteShelf",
-    "unshelve",
     "submit",
   ])
     reg(id, (target?: Item | v.SourceControlResourceGroup) =>
@@ -397,6 +460,9 @@ export function activate(context: v.ExtensionContext) {
         target && id !== "newChange" ? targetChange(target).id : undefined,
       ),
     );
+  reg("reconcileWorkspace", () =>
+    actions.preview("reconcile", undefined, true),
+  );
   for (const id of ["reconcile", "resolve", "syncPreview"] as const)
     reg(id, (uri?: v.Uri) =>
       actions.preview(id === "syncPreview" ? "sync" : id, uri),
@@ -516,24 +582,30 @@ export function activate(context: v.ExtensionContext) {
         .join("\n") || "No one has this file open.",
     );
   });
-  const saved = context.workspaceState.get<string>("directory");
-  if (
-    saved &&
-    v.workspace.isTrusted &&
-    v.workspace.getWorkspaceFolder(v.Uri.file(saved))
-  )
-    void s.connect(saved).catch((e) => out.appendLine(String(e)));
+  const startup = connection
+    .discover()
+    .catch((error) => out.appendLine(String(error)));
   return {
     session: s,
+    connection,
+    startup,
+    fileAutomation,
+    settingsFor: (resource: v.Uri) =>
+      effectiveSettings(
+        context.extension.packageJSON.contributes.configuration,
+        resource,
+      ),
     fileSync,
     history: h,
     changeEditor,
     fileHistory,
     timeLapse,
     changes,
+    changeTree,
     workspace,
     workspaceHub,
     actions,
+    revertOpened: revertOpened.bind(null, s),
     stageIntegration: stageIntegration.bind(null, s, actions),
     scm,
     openReview: review.bind(null, s),

@@ -26,7 +26,18 @@ exports.run = async function () {
   const firstCl = process.env.P4_WORKBENCH_TEST_FIRST_CL;
   const secondCl = process.env.P4_WORKBENCH_TEST_SECOND_CL;
   const token = new v.CancellationTokenSource();
-  await v.commands.executeCommand("p4Workbench.connect", cwd);
+  await api.startup;
+  await require("./connection.cjs").testConnection(api, cwd);
+  assert.equal(
+    api.session.cwd,
+    cwd,
+    "Trusted first launch connects without a saved directory",
+  );
+  await api.scm.refresh();
+  assert.ok(
+    api.scm.groups.has(cl),
+    "Native SCM is populated before manual Connect",
+  );
   assert.equal(api.session.info.clientName, "workbench-test");
   const sections = ext.packageJSON.contributes.views.scm;
   assert.deepEqual(
@@ -62,10 +73,12 @@ exports.run = async function () {
   assert.ok(group.label.startsWith("#" + cl));
   assert.equal(api.scm.changeId(group), cl);
   const rows = group.resourceStates;
-  assert.deepEqual(
-    rows.map((r) => r.contextValue).sort(),
-    ["p4Opened", "p4Opened", "p4Shelved", "p4Shelved"],
-  );
+  assert.deepEqual(rows.map((r) => r.contextValue).sort(), [
+    "p4Opened",
+    "p4Opened",
+    "p4Shelved",
+    "p4Shelved",
+  ]);
   assert.equal(new Set(rows.map((r) => r.resourceUri.toString())).size, 4);
   const shelfSample = rows.find(
     (r) =>
@@ -73,6 +86,32 @@ exports.run = async function () {
       path.posix.basename(r.resourceUri.path) === "sample.txt",
   );
   assert.ok(shelfSample);
+  const originalSelection = api.actions.unshelveSelected;
+  const originalChange = api.actions.change;
+  const requests = [];
+  try {
+    api.actions.unshelveSelected = (...args) => {
+      requests.push(args);
+    };
+    api.actions.change = (...args) => {
+      requests.push(args);
+    };
+    await v.commands.executeCommand(
+      "p4Workbench.unshelveSelected",
+      shelfSample,
+    );
+    await v.commands.executeCommand("p4Workbench.unshelveSelected", group);
+    await v.commands.executeCommand("p4Workbench.unshelve", group);
+    assert.deepEqual(requests, [
+      [cl, "//depot/sample.txt"],
+      [cl, undefined],
+      ["unshelve", cl],
+    ]);
+  } finally {
+    api.actions.unshelveSelected = originalSelection;
+    api.actions.change = originalChange;
+  }
+
   assert.equal(shelfSample.resourceUri.path, "/Shelved/depot/sample.txt");
   assert.equal(
     api.scm.provideFileDecoration(shelfSample.resourceUri).badge,
@@ -283,7 +322,8 @@ exports.run = async function () {
     /Document the initial request routes/,
   );
   assert.deepEqual(hover.contents[0].isTrusted.enabledCommands, [
-    "p4Workbench.review",
+    "p4Workbench.revealOrigin",
+    "p4Workbench.origin",
   ]);
   await v.commands.executeCommand("p4Workbench.closeTimeLapse");
   await v.window.showTextDocument(file);
@@ -577,6 +617,22 @@ exports.run = async function () {
   await require("./stageIntegration.cjs").testStageIntegration(api, cwd);
   await require("./lineContext.cjs").testLineContext(api, cwd);
   await require("./shelfReview.cjs").checkShelfReview(api, file);
+  await require("./pendingDiffBatch.cjs").checkPendingDiffBatch(api, file);
+  await require("./scmRefresh.cjs").checkScmRefresh(api, cwd);
+  await require("./moveFiles.cjs").testMoveFiles(api, cwd);
+  await require("./selectiveUnshelve.cjs").testSelectiveUnshelve(api, cwd);
+  await require("./revisionReads.cjs").checkRevisionReads(api, file);
+  await require("./fileHistoryWorking.cjs").checkFileHistoryWorking(api, file);
+  await require("./workflowSettings.cjs").checkWorkflowSettings(
+    api,
+    file,
+    firstCl,
+  );
+  await require("./changelistActions.cjs").testChangelistActions(api, cwd);
+  await require("./fileAutomation.cjs").testFileAutomation(api, cwd);
+  await require("./annotateOrigin.cjs").checkAnnotateOrigin(api, file);
+  await require("./workspaceReconcile.cjs").testWorkspaceReconcile(api, cwd);
+  await require("./clRevert.cjs").testCLRevert(api, cwd);
   token.dispose();
   console.log("P4 Workbench extension host checks passed.");
 };

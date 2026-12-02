@@ -5,6 +5,7 @@ import { syncSummary, syncTarget } from "./fileStatus";
 import { localSpec } from "./p4";
 import { ChangeEditor } from "./changeEditor";
 import { openShelfReview } from "./shelfReview";
+import { unshelveSelected } from "./unshelve";
 import type { Item } from "./views";
 
 export async function confirm(
@@ -214,35 +215,78 @@ export class Actions {
     checkWorkingFile();
     await this.perform(cwd, args, "Perforce · " + action);
   }
+  private async pickShelf(cwd: string) {
+    const rows = await this.s.query(cwd, [
+      "changes",
+      "-l",
+      "-s",
+      "shelved",
+      "-m",
+      "200",
+    ]);
+    return (
+      await this.s.pages.pick(
+        rows.map((r) => ({
+          label: "#" + r.change,
+          description: r.user + " · " + firstLine(r.desc),
+          detail: (r.desc ?? "")
+            .trim()
+            .split(/\r?\n/)
+            .slice(1)
+            .join("\n")
+            .trim(),
+          id: r.change,
+        })),
+        { title: "Choose a shelf to unshelve", matchOnDescription: true },
+      )
+    )?.id;
+  }
+  confirmUnshelve(title: string, detail: string) {
+    return confirm(title, detail, "Unshelve selected files");
+  }
+  async unshelveSelected(id?: string, initialDepot?: string) {
+    const cwd = await this.s.directory();
+    if (!cwd) return;
+    const connection = this.s.connectionId;
+    id ??= await this.pickShelf(cwd);
+    if (!id) return;
+    if (!/^[1-9]\d*$/.test(id)) throw new Error("Select a numbered shelf.");
+    if (this.s.connectionId !== connection)
+      throw new Error(
+        "The Perforce connection changed. Select the shelf again.",
+      );
+    const destination = await this.pickChange(
+      cwd,
+      true,
+      "Unshelve files from #" + id + " into changelist",
+    );
+    if (!destination) return;
+    if (this.s.connectionId !== connection)
+      throw new Error(
+        "The Perforce connection changed. Select the shelf again.",
+      );
+    await unshelveSelected(
+      this.s,
+      cwd,
+      id,
+      destination,
+      (title, detail) => this.confirmUnshelve(title, detail),
+      initialDepot,
+    );
+  }
+  private checkConnection(expected: number) {
+    if (this.s.connectionId !== expected)
+      throw new Error(
+        "The Perforce connection changed. Review the operation again.",
+      );
+  }
   async change(action: string, id?: string, message?: string) {
     const cwd = await this.s.directory();
     if (!cwd) return;
+    const connection = this.s.connectionId;
     if (action === "newChange") return this.changeEditor.open(cwd, "new");
     if (!id && action === "unshelve") {
-      const rows = await this.s.query(cwd, [
-        "changes",
-        "-l",
-        "-s",
-        "shelved",
-        "-m",
-        "200",
-      ]);
-      id = (
-        await this.s.pages.pick(
-          rows.map((r) => ({
-            label: "#" + r.change,
-            description: r.user + " · " + firstLine(r.desc),
-            detail: (r.desc ?? "")
-              .trim()
-              .split(/\r?\n/)
-              .slice(1)
-              .join("\n")
-              .trim(),
-            id: r.change,
-          })),
-          { title: "Choose a shelf to unshelve", matchOnDescription: true },
-        )
-      )?.id;
+      id = await this.pickShelf(cwd);
     } else if (!id) {
       const titles: Record<string, string> = {
         editChange: "Edit changelist",
@@ -266,12 +310,14 @@ export class Actions {
       return this.changeEditor.open(cwd, id);
     }
     if (action === "unshelve") {
+      this.checkConnection(connection);
       const dest = await this.pickChange(
         cwd,
         true,
         "Unshelve #" + id + " into changelist",
       );
       if (!dest) return;
+      this.checkConnection(connection);
       const preview = await this.s.raw(cwd, [
         "unshelve",
         "-n",
@@ -289,12 +335,14 @@ export class Actions {
             "?",
           preview,
         )
-      )
+      ) {
+        this.checkConnection(connection);
         await this.perform(
           cwd,
           ["unshelve", "-s", id, "-c", dest],
           "Unshelve changelist",
         );
+      }
       return;
     }
     if (action === "replaceShelf")
@@ -342,24 +390,37 @@ export class Actions {
     await this.perform(cwd, actions[action], label[action] + " " + change);
     return true;
   }
-  async preview(operation: "reconcile" | "resolve" | "sync", uri?: v.Uri) {
+  confirmPreview(label: string, detail: string) {
+    return confirm(label, detail);
+  }
+  async preview(
+    operation: "reconcile" | "resolve" | "sync",
+    uri?: v.Uri,
+    entireWorkspace = false,
+  ) {
     const cwd =
       uri?.scheme === "file"
         ? await this.s.directoryFor(uri)
         : await this.s.directory();
     if (!cwd) return;
+    const connection = this.s.connectionId;
     const fileTarget = uri?.scheme === "file" && uri.fsPath !== cwd;
     const scope = fileTarget
       ? localSpec(uri.fsPath)
-      : operation === "sync" && uri?.scheme !== "file"
+      : entireWorkspace || (operation === "sync" && uri?.scheme !== "file")
         ? "//" + this.s.info.clientName + "/..."
         : localSpec(cwd) + path.sep + "...";
-    const output = await this.s.query(cwd, [
+    const previewArgs = [
       operation,
       "-n",
-      ...(operation === "sync" ? ["-m", "501"] : []),
+      ...(operation === "sync"
+        ? ["-m", "501"]
+        : operation === "reconcile"
+          ? ["-f"]
+          : []),
       scope,
-    ]);
+    ];
+    const output = await this.s.query(cwd, previewArgs);
     const candidates = output.filter(
       (r) =>
         r.depotFile ||
@@ -387,6 +448,7 @@ export class Actions {
         .join(" · "),
       detail: operation === "sync" ? r.depotFile : undefined,
       picked: true,
+      action: r.action,
       localPath: r.clientFile,
       spec:
         operation === "sync"
@@ -403,7 +465,11 @@ export class Actions {
         operation === "sync"
           ? "Incoming revisions · " + syncSummary(rows, limited)
           : operation === "reconcile"
-            ? "Reconcile offline work"
+            ? (entireWorkspace
+                ? "Reconcile entire workspace"
+                : "Reconcile offline work") +
+              " · " +
+              scope
             : "Resolve files",
       placeHolder:
         operation === "sync"
@@ -440,39 +506,86 @@ export class Actions {
         : undefined;
     if (operation === "resolve" && !flag) return;
     if (
-      !(await confirm(
+      !(await this.confirmPreview(
         "Apply " +
           operation +
           " to " +
           specs.length +
           (specs.length === 1 ? " file?" : " files?"),
-        specs.slice(0, 20).join("\n"),
+        (operation === "reconcile" ? "Scope: " + scope + "\n\n" : "") +
+          specs.slice(0, 20).join("\n"),
       ))
     )
       return;
-    if (operation !== "reconcile") {
-      const paths = new Set(
-        selected.map((row) =>
-          row.localPath &&
-          path.isAbsolute(row.localPath) &&
-          !row.localPath.startsWith("//")
-            ? v.Uri.file(row.localPath).toString()
-            : undefined,
-        ),
+    this.checkConnection(connection);
+    if (operation === "reconcile") {
+      // Recheck action and mapping after review. Each write names only a checked file.
+      const current = new Map(
+        (await this.s.query(cwd, previewArgs)).map((row) => [
+          row.depotFile,
+          row,
+        ]),
       );
-      const dirty = v.workspace.textDocuments.find(
-        (doc) =>
-          doc.isDirty &&
-          doc.uri.scheme === "file" &&
-          (paths.has(doc.uri.toString()) || paths.has(undefined)),
+      for (const row of selected) {
+        const live = current.get(row.spec);
+        if (
+          !live ||
+          live.action !== row.action ||
+          live.clientFile !== row.localPath
+        )
+          throw new Error(
+            "The reconcile preview changed. Review the files again.",
+          );
+      }
+      const literalAdds = selected.filter(
+        (row) =>
+          row.action === "add" && /[%@#*]|\.\.\./.test(row.localPath ?? ""),
       );
-      if (dirty)
-        throw new Error(
-          "Save or discard unsaved changes before updating " +
-            path.basename(dirty.uri.fsPath) +
-            ".",
-        );
+      const special = new Set(literalAdds.map((row) => row.spec));
+      const ordinary = specs.filter((spec) => !special.has(spec));
+      try {
+        this.checkConnection(connection);
+        if (ordinary.length)
+          await this.perform(
+            cwd,
+            ["reconcile", ...ordinary],
+            "Reconcile files",
+          );
+        this.checkConnection(connection);
+        // reconcile interprets wildcards in new filenames. add -f takes these as literal local names.
+        if (literalAdds.length)
+          await this.perform(
+            cwd,
+            ["add", "-f", ...literalAdds.map((row) => row.localPath)],
+            "Reconcile added files",
+          );
+      } catch (error) {
+        this.s.changed.fire();
+        throw error;
+      }
+      return;
     }
+    const paths = new Set(
+      selected.map((row) =>
+        row.localPath &&
+        path.isAbsolute(row.localPath) &&
+        !row.localPath.startsWith("//")
+          ? v.Uri.file(row.localPath).toString()
+          : undefined,
+      ),
+    );
+    const dirty = v.workspace.textDocuments.find(
+      (doc) =>
+        doc.isDirty &&
+        doc.uri.scheme === "file" &&
+        (paths.has(doc.uri.toString()) || paths.has(undefined)),
+    );
+    if (dirty)
+      throw new Error(
+        "Save or discard unsaved changes before updating " +
+          path.basename(dirty.uri.fsPath) +
+          ".",
+      );
     await this.perform(
       cwd,
       [operation, ...(flag ? [flag] : []), ...specs],

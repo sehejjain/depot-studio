@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">P4 Workbench revision graph</title>
+  <rect x="5" y="5" width="246" height="246" rx="43" fill="#292b2e"/>
+  <g stroke="#fff" stroke-width="12" stroke-linecap="round">
+    <path fill="none" d="M86 57v142m0-27c0-34 84-32 84-77V80"/>
+    <g fill="#292b2e">
+      <circle cx="86" cy="57" r="16"/>
+      <circle cx="86" cy="199" r="16"/>
+      <circle cx="170" cy="77" r="16"/>
+    </g>
+  </g>
+</svg>

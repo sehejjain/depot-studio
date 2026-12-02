@@ -1,9 +1,24 @@
 import * as v from "vscode";
 import * as path from "node:path";
 import { Session, command, revisionUri, firstLine } from "./session";
-import { fileFields, indexed, localSpec } from "./p4";
+import { fileFields, indexed, localSpec, type Row } from "./p4";
 import { fileAction, syncLabel } from "./fileStatus";
 import type { Actions } from "./actions";
+import type { OpenedResource } from "./moveFiles";
+
+type ShelfTarget = { connectionId: number; change: string; depot?: string };
+type ShelvedResource = v.SourceControlResourceState & { p4Shelf: ShelfTarget };
+
+export function openScmDiff(
+  original: v.Uri,
+  working: v.Uri,
+  title: string,
+  preserveFocus = false,
+) {
+  // The SCM tree sends true for preview clicks, and false for a double-click or Enter.
+  if (!preserveFocus)
+    return v.commands.executeCommand("vscode.diff", original, working, title);
+}
 
 export class Scm implements v.FileDecorationProvider {
   private files = new Map<string, v.FileDecoration>();
@@ -24,7 +39,17 @@ export class Scm implements v.FileDecorationProvider {
   private control?: v.SourceControl;
   private groups = new Map<string, v.SourceControlResourceGroup>();
   private identity = "";
+  private connectionId = -1;
   private sequence = 0;
+  private running?: Promise<void>;
+  private disposed = false;
+  private snapshots = new Map<
+    string,
+    {
+      signature: string;
+      decorations: Map<string, v.FileDecoration>;
+    }
+  >();
   private drafts = new Map<string, string>();
   private submitting = new Set<v.SourceControl>();
   constructor(private s: Session) {}
@@ -33,6 +58,33 @@ export class Scm implements v.FileDecorationProvider {
     throw new Error(
       "This changelist is no longer in the active workspace. Refresh Source Control.",
     );
+  }
+  shelfTarget(
+    resource: v.SourceControlResourceGroup | v.SourceControlResourceState,
+  ): ShelfTarget {
+    if (resource && "resourceStates" in resource) {
+      const change = this.changeId(resource);
+      if (
+        this.connectionId === this.s.connectionId &&
+        (resource.contextValue === "p4OwnedShelf" ||
+          resource.contextValue === "p4Shelf")
+      )
+        return { change, connectionId: this.connectionId };
+    } else {
+      const target = (resource as Partial<ShelvedResource>)?.p4Shelf;
+      if (
+        target?.depot &&
+        target.connectionId === this.s.connectionId &&
+        this.groups
+          .get(target.change)
+          ?.resourceStates.some(
+            (row) =>
+              (row as Partial<ShelvedResource>).p4Shelf?.depot === target.depot,
+          )
+      )
+        return { ...target };
+    }
+    throw new Error("Select a shelf in the active Perforce workspace.");
   }
   async submitDefault(actions: Actions, source?: v.SourceControl) {
     const control = this.control;
@@ -62,18 +114,39 @@ export class Scm implements v.FileDecorationProvider {
       this.submitting.delete(control);
     }
   }
-  async refresh() {
-    const { cwd, info } = this.s;
-    const seq = ++this.sequence;
+  refresh(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    this.sequence++;
+    this.running ??= Promise.resolve().then(async () => {
+      try {
+        while (!this.disposed) {
+          const seq = this.sequence;
+          try {
+            await this.readGroups(seq);
+          } catch (error) {
+            if (seq === this.sequence) throw error;
+          }
+          if (seq === this.sequence) break;
+        }
+      } finally {
+        this.running = undefined;
+      }
+    });
+    return this.running;
+  }
+  private async readGroups(seq: number) {
+    const { cwd, info, connectionId } = this.s;
     if (!cwd) return;
-    if (this.identity !== cwd + "|" + info.clientName) {
+    if (this.connectionId !== connectionId) {
       if (this.control)
         this.drafts.set(this.identity, this.control.inputBox.value);
       this.control?.dispose();
       this.files.clear();
       this.decorations.fire(undefined);
       this.groups.clear();
-      this.identity = cwd + "|" + info.clientName;
+      this.snapshots.clear();
+      this.identity = this.s.connectionKey;
+      this.connectionId = connectionId;
       this.control = v.scm.createSourceControl(
         "p4Workbench",
         "Perforce · " + info.clientName,
@@ -117,7 +190,12 @@ export class Scm implements v.FileDecorationProvider {
       ]),
       this.s.query(cwd, ["changes", "-s", "pending", "-c", info.clientName]),
     ]);
-    if (seq !== this.sequence || !this.control) return;
+    if (
+      seq !== this.sequence ||
+      connectionId !== this.s.connectionId ||
+      !this.control
+    )
+      return;
     const shelfIds = pending
       .filter((c) => c.shelved !== undefined)
       .map((c) => c.change);
@@ -131,35 +209,136 @@ export class Scm implements v.FileDecorationProvider {
             return [];
           })
       : [];
-    if (seq !== this.sequence || !this.control) return;
-    const ownedShelves = new Set(
-      shelves
-        .filter(
-          (shelf) =>
-            shelf.user === info.userName && shelf.client === info.clientName,
-        )
-        .map((shelf) => shelf.change),
+    if (
+      seq !== this.sequence ||
+      connectionId !== this.s.connectionId ||
+      !this.control
+    )
+      return;
+    const shelfByChange = new Map(
+      shelves.map((shelf) => [shelf.change, shelf]),
     );
-    const changes = new Map<string, v.SourceControlResourceState[]>();
     const labels = new Map<string, string>([["default", "Default changelist"]]);
-    changes.set("default", []);
+    const shelfChanges = new Set(shelfIds);
     for (const c of pending) {
-      if (!c.change) continue;
-      labels.set(
-        c.change,
-        ["#" + c.change, firstLine(c.desc)].filter(Boolean).join(" · "),
+      if (c.change)
+        labels.set(
+          c.change,
+          [
+            "#" + c.change,
+            shelfChanges.has(c.change) && "Shelf",
+            firstLine(c.desc),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
+    }
+    const openedByChange = new Map<string, Row[]>();
+    let openedCount = 0;
+    for (const row of rows) {
+      if (!row.clientFile || !row.action) continue;
+      const id = row.change || "default";
+      if (!labels.has(id)) labels.set(id, "#" + id);
+      let group = openedByChange.get(id);
+      if (!group) {
+        group = [];
+        openedByChange.set(id, group);
+      }
+      group.push(row);
+      openedCount++;
+    }
+    for (const [id, group] of this.groups) {
+      if (labels.has(id)) continue;
+      group.dispose();
+      this.groups.delete(id);
+      this.snapshots.delete(id);
+    }
+    const ascending =
+      v.workspace
+        .getConfiguration("p4Workbench", v.Uri.file(cwd))
+        .get("changelistOrder") === "ascending";
+    const ordered = [...labels.keys()]
+      .filter((id) => id !== "default")
+      .sort((a, b) =>
+        ascending ? Number(a) - Number(b) : Number(b) - Number(a),
       );
-      changes.set(c.change, []);
+    ordered.unshift("default");
+    // VS Code appends new groups. Keep the ordered prefix; recreate the suffix at its new position.
+    const existing = [...this.groups.keys()];
+    let prefix = 0;
+    while (prefix < existing.length && ordered[prefix] === existing[prefix])
+      prefix++;
+    for (const id of existing.slice(prefix)) {
+      this.groups.get(id)!.dispose();
+      this.groups.delete(id);
+      this.snapshots.delete(id);
     }
     const filesByUri = new Map<string, v.FileDecoration>();
-    for (const shelf of shelves) {
-      const list = changes.get(shelf.change);
-      if (!list) continue;
+    for (const id of ordered) {
+      const label = labels.get(id)!;
+      let group = this.groups.get(id);
+      if (!group) {
+        group = this.control.createResourceGroup("cl-" + id, label);
+        group.hideWhenEmpty = id === "default";
+        this.groups.set(id, group);
+      }
+      if (group.label !== label) group.label = label;
+      const shelf = shelfByChange.get(id);
+      const context =
+        shelf &&
+        shelf.user === info.userName &&
+        shelf.client === info.clientName
+          ? "p4OwnedShelf"
+          : shelfChanges.has(id)
+            ? "p4Shelf"
+            : undefined;
+      if (group.contextValue !== context) group.contextValue = context;
+      const opened = openedByChange.get(id) ?? [];
+      const signature = JSON.stringify([opened, shelf]);
+      let snapshot = this.snapshots.get(id);
+      if (snapshot?.signature !== signature) {
+        const result = this.resources(cwd, connectionId, opened, shelf);
+        group.resourceStates = result.states;
+        snapshot = { signature, decorations: result.decorations };
+        this.snapshots.set(id, snapshot);
+      }
+      for (const [uri, decoration] of snapshot.decorations)
+        filesByUri.set(uri, decoration);
+    }
+    const changed = [
+      ...new Set([...this.files.keys(), ...filesByUri.keys()]),
+    ].filter((k) => this.files.get(k)?.tooltip !== filesByUri.get(k)?.tooltip);
+    this.files = filesByUri;
+    if (changed.length)
+      this.decorations.fire(changed.map((k) => v.Uri.parse(k)));
+    this.control.count = openedCount;
+    const hasDefault = openedByChange.has("default");
+    this.control.inputBox.visible = hasDefault || !!this.control.inputBox.value;
+    await v.commands.executeCommand(
+      "setContext",
+      "p4Workbench.hasDefaultFiles",
+      hasDefault,
+    );
+  }
+  private resources(
+    cwd: string,
+    connectionId: number,
+    opened: Row[],
+    shelf?: Row,
+  ) {
+    const list: v.SourceControlResourceState[] = [];
+    const filesByUri = new Map<string, v.FileDecoration>();
+    if (shelf) {
       for (const file of indexed(shelf, "depotFile", fileFields)) {
         const uri = revisionUri(cwd, file.depotFile, "@=" + shelf.change);
         const tooltip = "Shelved · " + file.action + " · #" + shelf.change;
         filesByUri.set(uri.toString(), new v.FileDecoration("S", tooltip));
-        list.push({
+        const state: ShelvedResource = {
+          p4Shelf: {
+            connectionId,
+            change: shelf.change,
+            depot: file.depotFile,
+          },
           resourceUri: uri,
           contextValue: "p4Shelved",
           decorations: {
@@ -177,12 +356,11 @@ export class Scm implements v.FileDecorationProvider {
             shelf.client,
             false, // SCM appends preserveFocus to custom command arguments.
           ),
-        });
+        };
+        list.push(state);
       }
     }
-    let openedCount = 0;
-    for (const r of rows) {
-      if (!r.clientFile || !r.action) continue;
+    for (const r of opened) {
       const id = r.change || "default";
       const uri = v.Uri.file(r.clientFile);
       const action = fileAction(r.action);
@@ -200,61 +378,42 @@ export class Scm implements v.FileDecorationProvider {
             ),
           ),
         );
-      const list = changes.get(id) || [];
       const deleted = /delete/.test(r.action);
-      const diff = deleted
-        ? {
-            command: "vscode.diff",
-            title: "Review deletion",
-            arguments: [
-              revisionUri(cwd, r.depotFile, r.haveRev ? "#" + r.haveRev : ""),
-              revisionUri(cwd, r.depotFile, ""),
-              path.basename(r.clientFile) + " · deleted",
-            ],
-          }
-        : command("diffHave", "Compare with synced revision", uri);
-      list.push({
+      const diff = {
+        command: "p4Workbench.openScmDiff",
+        title: deleted ? "Review deletion" : "Compare with synced revision",
+        arguments: [
+          revisionUri(
+            cwd,
+            r.depotFile,
+            Number(r.haveRev) ? "#" + r.haveRev : "",
+          ),
+          deleted ? revisionUri(cwd, r.depotFile, "") : uri,
+          path.basename(r.clientFile) +
+            (deleted ? " · deleted" : " · have ↔ working"),
+        ],
+      };
+      const state: OpenedResource = {
+        p4Source: {
+          connectionId,
+          depotFile: r.depotFile,
+          change: id,
+          action: r.action,
+        },
         resourceUri: uri,
         contextValue: deleted ? "p4Deleted" : "p4Opened",
         command: diff,
-        decorations: { tooltip, strikeThrough: deleted },
-      });
-      changes.set(id, list);
-      openedCount++;
+        decorations: {
+          tooltip: tooltip + " · " + r.depotFile,
+          strikeThrough: deleted,
+        },
+      };
+      list.push(state);
     }
-    const changed = [
-      ...new Set([...this.files.keys(), ...filesByUri.keys()]),
-    ].filter((k) => this.files.get(k)?.tooltip !== filesByUri.get(k)?.tooltip);
-    this.files = filesByUri;
-    if (changed.length)
-      this.decorations.fire(changed.map((k) => v.Uri.parse(k)));
-    for (const [id, g] of this.groups)
-      if (!changes.has(id)) {
-        g.dispose();
-        this.groups.delete(id);
-      }
-    for (const [id, files] of changes) {
-      let group = this.groups.get(id);
-      const label = labels.get(id) ?? "#" + id;
-      if (!group) {
-        group = this.control.createResourceGroup("cl-" + id, label);
-        group.hideWhenEmpty = id === "default";
-        this.groups.set(id, group);
-      }
-      group.label = label;
-      group.contextValue = ownedShelves.has(id) ? "p4OwnedShelf" : undefined;
-      group.resourceStates = files;
-    }
-    this.control.count = openedCount;
-    const hasDefault = Boolean(changes.get("default")?.length);
-    this.control.inputBox.visible = hasDefault || !!this.control.inputBox.value;
-    await v.commands.executeCommand(
-      "setContext",
-      "p4Workbench.hasDefaultFiles",
-      hasDefault,
-    );
+    return { states: list, decorations: filesByUri };
   }
   dispose() {
+    this.disposed = true;
     this.sequence++;
     this.decorations.dispose();
     this.control?.dispose();

@@ -5,10 +5,10 @@ P4 Workbench brings Perforce file history, code review, and workspace operations
 ## Install and connect
 
 1. Download the VSIX from [GitHub Releases](https://github.com/sehejjain/p4-workbench/releases/latest). Run **Extensions: Install from VSIX…** in VS Code and select the file.
-2. Use VS Code 1.146 or later. Install the [P4 command-line client](https://www.perforce.com/downloads/helix-command-line-client-p4) on the machine running the extension host. In a terminal inside your workspace, check that `p4 info` reports the intended user, client and client root. Use `p4 login` if your server requires a ticket.
-3. Open that folder in VS Code. Open **Source Control** and select **Connect Perforce Workspace** or run **P4 Workbench: Connect or Switch Workspace** from the Command Palette. If VS Code cannot find the executable, set **P4 Workbench › Executable** to its full path in User Settings.
+2. Use VS Code 1.146 or later. Install the [P4 command-line client](https://www.perforce.com/downloads/helix-command-line-client-p4) on the machine running the extension host. In a terminal inside your workspace, check that `p4 info` reports the intended user, client and client root. The connection status item supports password-based ticket renewal. Use `p4 login` in the workspace terminal for an interactive authentication provider.
+3. Open and trust that folder in VS Code. The extension discovers its Perforce client and populates **Source Control** on first launch. Use **Connect or Switch Workspace** to choose a different connection. If VS Code cannot find the executable, set **P4 Workbench › Executable** to its full path in User Settings.
 
-The extension uses the P4 configuration and tickets available in the command’s working directory. File commands use the selected file’s directory. The sidebar uses the connection you select. In a multi-root workspace, **Connect or Switch Workspace** changes the sidebar connection. Commands run in trusted workspaces.
+The extension uses the P4 configuration and tickets available in the command’s working directory. File commands use the selected file’s directory. The sidebar uses the connected client. The status bar shows its user, client, port and ticket state. Select it to sign in, refresh or switch workspaces. In a multi-root workspace, **Connect or Switch Workspace** changes the sidebar connection. Commands run in trusted workspaces.
 
 ### Upgrading from a previous VSIX
 
@@ -26,8 +26,8 @@ Only the expanded client is searched. Discovery includes nested folders and skip
 
 ## Trace a change
 
-- **P4 Annotate** (person icon in the editor) puts the changelist number beside each block of lines. Select a line to highlight every block from its change. **Selected Line Origin** in Source Control shows the full author, date, description subject and block number. Use the arrow to jump to the next block or select the subject to open the change. Edited lines show *Local* in the gutter and *Working copy* in the inspector.
-- **Perforce History** (history icon in the editor) follows the active file in Source Control. Select a revision to compare it with its predecessor. Use **Open Changelist Details** on a revision to read the full description and see the other files submitted with it. The history list remains available while reading a spec or a search tab. **Open Perforce File Timeline** also shows the file in VS Code’s Explorer Timeline.
+- Choose **Annotate Line** or **Annotate File** in the editor toolbar or by right-clicking a file’s tab. Line mode follows the caret and shows its changelist beside the line. File mode marks the start of each block and the selected line. Hover an attributed line for the author, origin depot revision and changelist. Right-click its line number and choose **Reveal Line Changelist** to select and expand the exact change in **Perforce Changelists**. Local edits show *Local* until submitted. Use **Hide Annotations** to clear the current tab.
+- **Perforce History** (history icon in the editor) follows the active file in Source Control. Select a revision to compare it with its predecessor, or use **Compare with Working Copy** on any revision to compare it with the current editor buffer, including unsaved edits. Use **Open Changelist Details** on a revision to read the full description and see the other files submitted with it. The history list remains available while reading a spec or a search tab. **Open Perforce File Timeline** also shows the file in VS Code’s Explorer Timeline.
 - **Compare Two Revisions**, **Compare Working File with Synced Revision**, and **Compare Working File with Head** open the native diff editor. **Show File Integration History** opens the submitted integration records for a workspace or depot file. Inspect the contributing revisions, compare the two files, or open the associated changelist.
 - **Compare Folders** accepts any pairing of local and depot directories. It matches relative paths and opens added, edited and deleted text files in the native multi-file diff editor. Each side supports up to 2,000 files. Binary files and files over 8 MiB are omitted from text comparison and reported. Local traversal skips symbolic links, Git metadata and Perforce server metadata.
 
@@ -39,17 +39,21 @@ Only the expanded client is searched. Discovery includes nested folders and skip
 
 ## Review and submit
 
-Open **Source Control** and select the Perforce repository. Each pending changelist has a group, including empty numbered changes. Working files show edits (M), adds (A), deletes (D), and moves (R). Select a working file to see its diff, or hover it to open the working copy or move it to another changelist. The group menu includes **Open Changelist Diff**, **Submit Changelist**, and shelving actions for numbered changes. Use the repository menu to create a changelist or preview offline work.
+Open **Source Control** and select the Perforce repository. Each pending changelist has a group, including empty numbered changes. Working files show edits (M), adds (A), deletes (D), and moves (R). Click an opened file to select it. Double-click, press Enter, or use its compare icon to open the native diff. Hold Cmd on macOS or Ctrl on Windows and Linux to select several files. Use the row’s **Revert File…** button to review and revert an opened file. The group menu’s **Revert Opened Files in Changelist…** lets you choose several files together. Revert checks for unsaved buffers, keeps rename pairs together and leaves shelved copies intact. The group menu includes **Open Changelist Diff**, **Submit Changelist**, and shelving actions for numbered changes. Use the repository menu to create a changelist or preview offline work.
 
-Shelved files appear in their numbered changelist with an S badge. If a file is both open and shelved, each version has its own row. Select the shelf row to compare it with its depot base, or choose **Compare Shelf with Working File** from its context menu. The repository badge counts opened files.
+A **Shelf** label identifies a numbered changelist with shelved files even when it is collapsed. Its group menu offers **Unshelve Entire Changelist…** and **Unshelve Selected Files…**. Starting the latter from a shelf file preselects that path. Shelved files have an S badge. If a file is both open and shelved, each version has its own row. Select the shelf row to compare it with its depot base, or choose **Compare Shelf with Working File** from its context menu. The repository badge counts opened files.
+
+Select one or more opened files in Source Control and choose **Move Selected Files to Changelist…** to move them to the default changelist or one of your numbered pending changelists. Review the selected paths before applying. A rename moves as a pair, even if you selected only one side. Existing shelves and unsaved editor text stay in place.
 
 Choose **Replace Shelved Files…** on a changelist with a shelf to review what will enter, leave, or stay on the shelf. A file reopened in another changelist leaves the old shelf even if it is still on disk. Select a text file for a diff, then return to the review to confirm the replacement. Refresh the review if the saved files or shelf changed while it was open.
 
 When the default changelist contains files, type a description in the Perforce Source Control input and press **Ctrl+Enter** (**Cmd+Enter** on macOS) to submit the default changelist. Confirm the file list before submission. Numbered changelists use their own descriptions.
 
-Use the pencil on a numbered changelist to edit its complete Perforce specification. **New Changelist** opens an empty form with the description placeholder selected. The named tab supports multiline descriptions, Files, Jobs and custom fields. Saving keeps the draft in VS Code’s local workspace storage. **Apply Changes** updates the server. A new form opens under the number Perforce assigns. Use **Reload Changelist from Server** to resolve a stale draft.
+Use **Rename Changelist…** to change only its description’s first line. The pencil opens its complete Perforce specification. The **Changelist Order** setting sorts numbered changes in ascending or descending order. **New Changelist** opens an empty form with the description placeholder selected. The named tab supports multiline descriptions, Files, Jobs and custom fields. Saving keeps the draft in VS Code’s local workspace storage. **Apply Changes** updates the server. A new form opens under the number Perforce assigns. Use **Reload Changelist from Server** to resolve a stale draft.
 
 **Perforce Changelists** groups submitted changes and shelves. Expand a changelist to see its files or compare a shelved file with the working copy. **Find Changelists** opens a searchable tab for submitted changes, pending changes, shelves and changelist numbers. Expand a result for its full description or open its diff and return to the same results. File selections for sync, reconcile and resolve also stay open with their filters and checkboxes when you switch tabs.
+
+To take part of a colleague’s shelf, expand its result in **Find Changelists** or right-click it under **Perforce Changelists → Shelved** and choose **Unshelve Selected Files…**. Choose your destination changelist, check the paths you need, and review the Perforce preview. Starting from a file in the shelf preselects it. A rename includes both paths. Use **Unshelve Entire Changelist…** when you also want the shelf’s stream specification.
 
 Choose **Open Changelist Details** from a changelist’s context menu for the full description, linked jobs, filterable file table or review URL. Set **Code Review URL** to copy links to your team’s P4 Code Review server.
 
@@ -82,6 +86,12 @@ Changing focus keeps the pin. Pinning again replaces it. **Clear Pinned Review C
 - **Open in P4V** uses the optional `p4vc` executable for graphical conflict resolution, image time-lapse, file revision graphs and creating or updating a code review. **Open Perforce Workspace Terminal** opens a terminal in the selected connection directory for additional P4 commands.
 
 P4 Workbench has no telemetry or hosted service. Revision text and changelist metadata are read through the configured P4 client. Publishing a changelist or shelf sends the selected work to your Perforce server.
+
+### Offline work and settings
+
+**Reconcile Entire Perforce Workspace…** in the Source Control repository menu scans the connected client’s mappings, including sibling directories when the connection starts in a subfolder. **Preview Reconcile Offline Work…** uses the connected directory or selected path. Review the scope, checked files and actions before applying.
+
+File automation is opt-in. In **Open P4 Workbench Settings**, enable checkout on save, marking new files for add or marking removed files for delete independently. Creation and deletion follow VS Code file operations. Use reconcile to collect external filesystem changes. **Inspect Effective P4 Workbench Settings…** shows each setting’s value and whether it came from the selected folder, workspace, user or default settings. Executable paths belong in user or remote-machine settings.
 
 ## Development
 

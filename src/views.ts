@@ -21,6 +21,7 @@ export class Item extends v.TreeItem {
     | "reverse"
   >;
   integration?: ReviewedIntegration;
+  shelf?: { connectionId: number; change: string; depot?: string };
   constructor(
     label: string,
     readonly kind: string,
@@ -70,11 +71,68 @@ export class Views implements v.TreeDataProvider<Item> {
   readonly event = new v.EventEmitter<Item | undefined>();
   readonly onDidChangeTreeData = this.event.event;
   private limits = new Map<string, number>();
+  private parents = new WeakMap<Item, Item>();
+  private readonly submitted = item("Submitted", "submitted", "", "history");
+  private revealed?: { connectionId: number; node: Item };
+  private revealRequest = 0;
   private branchBacklog?: { key: string; records: Row[] };
   constructor(
     private s: Session,
     private view: "changes" | "workspace",
-  ) {}
+  ) {
+    this.submitted.id = "submitted";
+    this.submitted.collapsibleState = v.TreeItemCollapsibleState.Expanded;
+  }
+  getParent(node: Item) {
+    return this.parents.get(node);
+  }
+  async revealSubmitted(tree: v.TreeView<Item>, cwd: string, change: string) {
+    if (!/^[1-9]\d*$/.test(change))
+      throw new Error("Invalid submitted changelist.");
+    const request = ++this.revealRequest;
+    const attempt = this.s.connectAttempt;
+    if (cwd !== this.s.cwd) {
+      const [source] = await this.s.query(cwd, ["info"]);
+      if (request !== this.revealRequest || this.s.connectAttempt !== attempt)
+        return;
+      if (
+        !this.s.cwd ||
+        !source ||
+        [
+          "serverAddress",
+          "serverID",
+          "serverRoot",
+          "userName",
+          "clientName",
+          "clientRoot",
+        ].some((key) => source[key] !== this.s.info[key])
+      ) {
+        await this.s.connect(cwd);
+        if (this.s.cwd !== cwd || this.s.connectAttempt !== attempt + 1) return;
+      }
+    }
+    const { connectionId } = this.s;
+    const [row] = await this.s.query(cwd, [
+      "describe",
+      "-s",
+      "-m",
+      "1",
+      change,
+    ]);
+    if (connectionId !== this.s.connectionId || request !== this.revealRequest)
+      return;
+    if (row?.change !== change || row.status !== "submitted")
+      throw new Error(
+        "The submitted changelist is unavailable in this workspace.",
+      );
+    const node = changeItem(row, false);
+    node.id = "submitted-" + change;
+    this.parents.set(node, this.submitted);
+    this.revealed = { connectionId, node };
+    this.event.fire(undefined);
+    await tree.reveal(node, { select: true, focus: true, expand: true });
+    return node;
+  }
   get allOwners() {
     return this.s.state.workspaceState.get("allCatalogOwners", false);
   }
@@ -100,8 +158,20 @@ export class Views implements v.TreeDataProvider<Item> {
   getTreeItem(n: Item) {
     return n;
   }
+  private get pageSize() {
+    const size = v.workspace
+      .getConfiguration(
+        "p4Workbench",
+        this.s.cwd ? v.Uri.file(this.s.cwd) : undefined,
+      )
+      .get<number>("treePageSize", 100);
+    return Number.isInteger(size) ? Math.max(1, Math.min(500, size)) : 100;
+  }
   more(key: string) {
-    this.limits.set(key, (this.limits.get(key) ?? 100) + 100);
+    this.limits.set(
+      key,
+      (this.limits.get(key) ?? this.pageSize) + this.pageSize,
+    );
     this.event.fire(undefined);
   }
   clear() {
@@ -112,7 +182,9 @@ export class Views implements v.TreeDataProvider<Item> {
   async getChildren(parent?: Item): Promise<Item[]> {
     if (!this.s.cwd) return [];
     try {
-      return await this.children(parent);
+      const entries = await this.children(parent);
+      if (parent) for (const entry of entries) this.parents.set(entry, parent);
+      return entries;
     } catch (e) {
       this.s.output.appendLine(String(e));
       return [note(String(e instanceof Error ? e.message : e))];
@@ -122,10 +194,7 @@ export class Views implements v.TreeDataProvider<Item> {
     const { cwd, info } = this.s;
     if (!p) {
       if (this.view === "changes") {
-        const submitted = item("Submitted", "submitted", "", "history");
-        submitted.id = "submitted";
-        submitted.collapsibleState = v.TreeItemCollapsibleState.Expanded;
-        return [item("Shelved", "shelved", "", "archive"), submitted];
+        return [item("Shelved", "shelved", "", "archive"), this.submitted];
       }
       return [
         item(
@@ -163,19 +232,46 @@ export class Views implements v.TreeDataProvider<Item> {
       ];
     }
     const key = p.kind + "|" + p.value;
-    const limit = this.limits.get(key) ?? 100;
+    const limit = this.limits.get(key) ?? this.pageSize;
     const page = (rows: Item[]) => {
       if (rows.length <= limit)
         return rows.length ? rows : [note("No entries")];
-      const next = new Item("Show 100 more…", "more", "", false, "ellipsis");
+      const next = new Item(
+        "Show " + this.pageSize + " more…",
+        "more",
+        "",
+        false,
+        "ellipsis",
+      );
       next.command = command("more", "Load more", this.view, key);
       return [...rows.slice(0, limit), next];
     };
     if (p.kind === "shelved" || p.kind === "submitted") {
       const args = ["changes", "-l", "-s", p.kind, "-m", String(limit + 1)];
       if (p.kind === "submitted") args.push("//" + info.clientName + "/...");
+      const connectionId = this.s.connectionId;
       const changes = await this.s.query(cwd, args);
-      return page(changes.map((c) => changeItem(c, p.kind === "shelved")));
+      if (connectionId !== this.s.connectionId) return [];
+      const shelved = p.kind === "shelved";
+      const pinned =
+        !shelved && this.revealed?.connectionId === connectionId
+          ? this.revealed.node
+          : undefined;
+      const entries = page(
+        changes.map((c) => {
+          if (pinned && c.change === pinned.value) return pinned;
+          const node = changeItem(c, shelved);
+          node.id = p.kind + "-" + c.change;
+          if (shelved) node.shelf = { connectionId, change: c.change };
+          return node;
+        }),
+      );
+      // Keep an origin outside the loaded page reachable without walking the depot history.
+      if (pinned && !entries.includes(pinned)) {
+        if (!changes.length) return [pinned];
+        entries.unshift(pinned);
+      }
+      return entries;
     }
     if (p.kind === "branchForward" || p.kind === "branchReverse") {
       const direction = p.kind === "branchReverse" ? "Reverse" : "Forward";
@@ -203,7 +299,7 @@ export class Views implements v.TreeDataProvider<Item> {
       if (p.kind.startsWith("branchChanges")) {
         // interchanges has no server-side limit. Retain one backlog for paging.
         const cached =
-          limit > 100 && this.branchBacklog?.key === key
+          limit > this.pageSize && this.branchBacklog?.key === key
             ? this.branchBacklog.records
             : undefined;
         const records =
@@ -293,6 +389,7 @@ export class Views implements v.TreeDataProvider<Item> {
             "file",
             path.posix.dirname(file.depotFile),
           );
+          if (p.shelf) n.shelf = { ...p.shelf, depot: file.depotFile };
           n.resourceUri = v.Uri.from({
             scheme: "p4-change-file",
             path: file.depotFile.slice(1),

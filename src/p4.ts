@@ -5,6 +5,7 @@ export type RunOptions = {
   input?: string;
   signal?: AbortSignal;
   timeout?: number;
+  rejectEmptyDiagnostic?: boolean;
 };
 export type QueryOptions = RunOptions & { includeWarnings?: boolean };
 
@@ -64,6 +65,9 @@ export function run(
             ),
           );
         }
+        // A single-file print can report denied access on stderr and exit successfully.
+        if (options.rejectEmptyDiagnostic && !stdout && stderr.trim())
+          return reject(new Error(stderr.trim().slice(0, 3000)));
         resolve(stdout);
       },
     );
