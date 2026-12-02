@@ -1,7 +1,13 @@
 import * as v from "vscode";
 import * as path from "node:path";
 import { stat } from "node:fs/promises";
-import { run, tagged, type Row, type RunOptions } from "./p4";
+import {
+  run,
+  tagged,
+  type Row,
+  type RunOptions,
+  type QueryOptions,
+} from "./p4";
 import { SelectionPages } from "./selection";
 
 export class Session {
@@ -35,7 +41,7 @@ export class Session {
     }
     return cwd;
   }
-  query(cwd: string, args: string[], options?: RunOptions) {
+  query(cwd: string, args: string[], options?: QueryOptions) {
     return tagged(this.exe, this.validate(cwd), args, options);
   }
   raw(cwd: string, args: string[], options?: RunOptions) {

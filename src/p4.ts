@@ -6,6 +6,7 @@ export type RunOptions = {
   signal?: AbortSignal;
   timeout?: number;
 };
+export type QueryOptions = RunOptions & { includeWarnings?: boolean };
 
 export function run(
   executable: string,
@@ -77,7 +78,7 @@ export async function tagged(
   exe: string,
   cwd: string,
   args: string[],
-  options?: RunOptions,
+  options?: QueryOptions,
 ): Promise<Row[]> {
   const text = await run(exe, cwd, ["-ztag", "-Mj", ...args], options);
   const rows: Row[] = text
@@ -90,7 +91,11 @@ export async function tagged(
       (Number(row.severity) === 2 && Number(row.generic) !== 17),
   );
   if (error) throw new Error(String(error.data).trim());
-  return rows.filter((row) => row.severity === undefined);
+  return rows.filter(
+    (row) =>
+      row.severity === undefined ||
+      (options?.includeWarnings && Number(row.severity) === 2),
+  );
 }
 
 export function localSpec(path: string): string {

@@ -77,6 +77,10 @@ export class Actions {
         detail: "",
         id: "default",
       });
+    if (!choices.length)
+      throw new Error(
+        "Create a numbered pending changelist in this workspace, then try again.",
+      );
     return (
       await this.s.pages.pick(choices, {
         title,

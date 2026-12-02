@@ -2,8 +2,18 @@ import * as v from "vscode";
 import * as path from "node:path";
 import { Session, command, firstLine, revisionUri } from "./session";
 import { reviewData } from "./review";
+import type { Row } from "./p4";
+import {
+  reviewedIntegration,
+  type ReviewedIntegration,
+} from "./stageIntegration";
 
 export class Item extends v.TreeItem {
+  incoming?: Pick<
+    ReviewedIntegration,
+    "cwd" | "generation" | "source" | "target" | "endFromRev" | "action"
+  >;
+  integration?: ReviewedIntegration;
   constructor(
     label: string,
     readonly kind: string,
@@ -31,6 +41,17 @@ const item = (
   desc = "",
 ) => new Item(label, kind, value, true, icon, desc);
 const note = (s: string) => new Item(s, "note", "", false, "info");
+function changeItem(c: Row, shelved: boolean) {
+  const n = item(
+    ["#" + c.change, firstLine(c.desc)].filter(Boolean).join(" · "),
+    shelved ? "change-shelved" : "change-submitted",
+    c.change,
+    shelved ? "archive" : "git-commit",
+    c.user,
+  );
+  n.tooltip = c.desc;
+  return n;
+}
 const catalogs: Record<string, [string, string, string, string]> = {
   clients: ["clients", "client", "client", "device-desktop"],
   streams: ["streams", "Stream", "stream", "git-branch"],
@@ -42,6 +63,7 @@ export class Views implements v.TreeDataProvider<Item> {
   readonly event = new v.EventEmitter<Item | undefined>();
   readonly onDidChangeTreeData = this.event.event;
   private limits = new Map<string, number>();
+  private branchBacklog?: { key: string; records: Row[] };
   constructor(
     private s: Session,
     private view: "changes" | "workspace",
@@ -77,6 +99,7 @@ export class Views implements v.TreeDataProvider<Item> {
   }
   clear() {
     this.limits.clear();
+    this.branchBacklog = undefined;
     this.event.fire(undefined);
   }
   async getChildren(parent?: Item): Promise<Item[]> {
@@ -145,19 +168,107 @@ export class Views implements v.TreeDataProvider<Item> {
       const args = ["changes", "-l", "-s", p.kind, "-m", String(limit + 1)];
       if (p.kind === "submitted") args.push("//" + info.clientName + "/...");
       const changes = await this.s.query(cwd, args);
-      const entries = changes.map((c) => {
-        const n = new Item(
-          ["#" + c.change, firstLine(c.desc)].filter(Boolean).join(" · "),
-          "change-" + p.kind,
-          c.change,
-          true,
-          p.kind === "shelved" ? "archive" : "git-commit",
-          c.user,
+      return page(changes.map((c) => changeItem(c, p.kind === "shelved")));
+    }
+    if (p.kind === "branchForward" || p.kind === "branchReverse") {
+      const direction = p.kind === "branchReverse" ? "Reverse" : "Forward";
+      return [
+        item(
+          "Outstanding changelists",
+          "branchChanges" + direction,
+          p.value,
+          "git-commit",
+          "Source",
+        ),
+        item(
+          "Preview integration",
+          "branchPreview" + direction,
+          p.value,
+          "diff",
+          info.clientName,
+        ),
+      ];
+    }
+    if (/^branch(Changes|Preview)(Forward|Reverse)$/.test(p.kind)) {
+      const reverse = p.kind.endsWith("Reverse");
+      const generation = this.s.generation;
+      const branch = ["-b", p.value, ...(reverse ? ["-r"] : [])];
+      if (p.kind.startsWith("branchChanges")) {
+        // interchanges has no server-side limit. Retain one backlog for paging.
+        const cached =
+          limit > 100 && this.branchBacklog?.key === key
+            ? this.branchBacklog.records
+            : undefined;
+        const records =
+          cached ??
+          (
+            await this.s.query(cwd, ["interchanges", "-l", ...branch], {
+              includeWarnings: true,
+            })
+          ).filter((r) => r.change || r.data);
+        if (generation !== this.s.generation) return [];
+        if (records.length > limit) this.branchBacklog = { key, records };
+        const changes = records.slice(0, limit + 1);
+        return changes.length
+          ? page(
+              changes.map((r) =>
+                r.change ? changeItem(r, false) : note(r.data.trim()),
+              ),
+            )
+          : [note("No outstanding changelists")];
+      }
+      const records = await this.s.query(
+        cwd,
+        ["integrate", "-n", "-m", String(limit + 1), ...branch],
+        { includeWarnings: true },
+      );
+      if (generation !== this.s.generation) return [];
+      const entries = records.flatMap((r) => {
+        if (r.data) return [note(r.data.trim())];
+        if (!r.depotFile || !r.fromFile || !r.endFromRev) return [];
+        const node = new Item(
+          path.posix.basename(r.depotFile),
+          "integrationFile",
+          r.depotFile,
+          false,
+          "git-pull-request",
+          r.action + " · " + path.posix.dirname(r.depotFile),
         );
-        n.tooltip = c.desc;
-        return n;
+        node.tooltip = [
+          r.action,
+          "Source: " + r.fromFile + "#" + r.endFromRev,
+          "Target: " + r.depotFile,
+        ].join("\n");
+        node.integration = reviewedIntegration(
+          cwd,
+          generation,
+          p.value,
+          reverse,
+          r,
+        );
+        if (!node.integration) node.contextValue = "integrationPreviewOnly";
+        node.incoming = node.integration ?? {
+          cwd,
+          generation,
+          source: r.fromFile,
+          target: r.depotFile,
+          endFromRev: r.endFromRev,
+          action: r.action,
+        };
+        node.command = /delete/.test(r.action)
+          ? command(
+              "compareIntegration",
+              "Inspect incoming deletion",
+              node.incoming,
+            )
+          : {
+              command: "vscode.open",
+              title: "Open source revision",
+              arguments: [revisionUri(cwd, r.fromFile, "#" + r.endFromRev)],
+            };
+        return [node];
       });
-      return page(entries);
+      return entries.length ? page(entries) : [note("No files to integrate")];
     }
     if (p.kind === "change-submitted" || p.kind === "change-shelved") {
       const mode = p.kind === "change-shelved" ? "shelved" : "submitted";
@@ -287,7 +398,7 @@ export class Views implements v.TreeDataProvider<Item> {
     }
     if (["client", "stream", "branch", "label", "job"].includes(p.kind)) {
       const [spec] = await this.s.query(cwd, [p.kind, "-o", p.value]);
-      return Object.entries(spec ?? {})
+      const fields = Object.entries(spec ?? {})
         .filter(([key]) => !/^digest/i.test(key))
         .map(([key, value]) => {
           const n = new Item(
@@ -304,6 +415,30 @@ export class Views implements v.TreeDataProvider<Item> {
           n.command = command("detail", "Show field", key, value);
           return n;
         });
+      if (p.kind !== "branch") return fields;
+      const mappings = fields
+        .filter((f) => /^View\d+$/.test(String(f.label)))
+        .map((f) => f.value);
+      // Show a single plain mapping inline. Perforce evaluates the full view, including exclusions.
+      const pair =
+        mappings.length === 1 && /^(\/\/\S+)\s+(\/\/\S+)$/.exec(mappings[0]);
+      const forward = item(
+        "Forward",
+        "branchForward",
+        p.value,
+        "arrow-right",
+        pair ? pair[1] + " → " + pair[2] : "Left to right",
+      );
+      const reverse = item(
+        "Reverse",
+        "branchReverse",
+        p.value,
+        "arrow-left",
+        pair ? pair[2] + " → " + pair[1] : "Right to left",
+      );
+      forward.tooltip = ["Integrate left to right", ...mappings].join("\n");
+      reverse.tooltip = ["Integrate right to left", ...mappings].join("\n");
+      return [forward, reverse, ...fields];
     }
     return [];
   }
