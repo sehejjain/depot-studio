@@ -4,15 +4,20 @@ import { Session, firstLine } from "./session";
 import { syncSummary, syncTarget } from "./fileStatus";
 import { localSpec } from "./p4";
 import { ChangeEditor } from "./changeEditor";
+import { openShelfReview } from "./shelfReview";
 import type { Item } from "./views";
 
-export async function confirm(label: string, detail: string) {
+export async function confirm(
+  label: string,
+  detail: string,
+  action = "Continue",
+) {
   return (
     (await v.window.showWarningMessage(
       label,
       { modal: true, detail },
-      "Continue",
-    )) === "Continue"
+      action,
+    )) === action
   );
 }
 function branchNameIssue(value: string) {
@@ -31,6 +36,13 @@ export class Actions {
     { cwd: string; type: string; identity: string; original?: string }
   >();
   private applying = new Set<string>();
+  confirmShelfReplacement(id: string, detail: string) {
+    return confirm(
+      "Replace shelved files in #" + id + "?",
+      detail,
+      "Replace shelved files",
+    );
+  }
   constructor(
     private s: Session,
     private changeEditor: ChangeEditor,
@@ -52,13 +64,14 @@ export class Actions {
     cwd: string,
     includeDefault = false,
     title = "Select a pending changelist",
+    status: "pending" | "shelved" = "pending",
   ) {
     const [info] = await this.s.query(cwd, ["info"]);
     const rows = await this.s.query(cwd, [
       "changes",
       "-l",
       "-s",
-      "pending",
+      status,
       "-u",
       info.userName,
       "-c",
@@ -79,7 +92,9 @@ export class Actions {
       });
     if (!choices.length)
       throw new Error(
-        "Create a numbered pending changelist in this workspace, then try again.",
+        status === "shelved"
+          ? "No shelves belong to this user and workspace."
+          : "Create a numbered pending changelist in this workspace, then try again.",
       );
     return (
       await this.s.pages.pick(choices, {
@@ -237,7 +252,12 @@ export class Actions {
         replaceShelf: "Select shelf to replace",
         deleteShelf: "Select shelf to delete",
       };
-      id = await this.pickChange(cwd, action === "submit", titles[action]);
+      id = await this.pickChange(
+        cwd,
+        action === "submit",
+        titles[action],
+        action === "replaceShelf" ? "shelved" : "pending",
+      );
     }
     if (!id) return;
     if (id !== "default" && !/^[1-9]\d*$/.test(id))
@@ -277,9 +297,10 @@ export class Actions {
         );
       return;
     }
+    if (action === "replaceShelf")
+      return openShelfReview(this.s, cwd, id, this);
     const actions: Record<string, string[]> = {
       shelve: ["shelve", "-c", id],
-      replaceShelf: ["shelve", "-r", "-c", id],
       deleteShelf: ["shelve", "-d", "-c", id],
       deleteChange: ["change", "-d", id],
       submit: ["submit", "-c", id],
@@ -300,7 +321,6 @@ export class Actions {
     const label: Record<string, string> = {
       submit: "Submit",
       shelve: "Shelve",
-      replaceShelf: "Replace shelved files in",
       deleteShelf: "Delete the shelf in",
       deleteChange: "Delete empty",
     };
