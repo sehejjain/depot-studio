@@ -9,6 +9,12 @@ import type { OpenedResource } from "./moveFiles";
 type ShelfTarget = { connectionId: number; change: string; depot?: string };
 type ShelvedResource = v.SourceControlResourceState & { p4Shelf: ShelfTarget };
 
+function changelistLabel(row: Row, hasShelf: boolean) {
+  return ["#" + row.change, hasShelf && "Shelf", firstLine(row.desc)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function openScmDiff(
   original: v.Uri,
   working: v.Uri,
@@ -42,6 +48,11 @@ export class Scm implements v.FileDecorationProvider {
   private connectionId = -1;
   private sequence = 0;
   private running?: Promise<void>;
+  private descriptions?: {
+    seq: number;
+    generation: number;
+    result: Promise<Row[] | undefined>;
+  };
   private disposed = false;
   private snapshots = new Map<
     string,
@@ -134,6 +145,65 @@ export class Scm implements v.FileDecorationProvider {
     });
     return this.running;
   }
+  private pendingChanges(cwd: string, client: string) {
+    return this.s.query(cwd, ["changes", "-l", "-s", "pending", "-c", client]);
+  }
+  refreshDescriptions(): Promise<Row[] | undefined> {
+    const { cwd, info, connectionId, generation } = this.s;
+    if (!cwd || this.disposed) return Promise.resolve(undefined);
+    const seq = this.sequence;
+    const active = this.descriptions;
+    if (
+      !this.running &&
+      active?.seq === seq &&
+      active.generation === generation
+    )
+      return active.result;
+    // A full scan may already have read its labels when the external edit occurs.
+    // Wait for that scan (or its superseded label read), then take a fresh snapshot.
+    const wait = this.running ?? active?.result;
+    if (wait) {
+      const retry = () =>
+        generation === this.s.generation && connectionId === this.s.connectionId
+          ? this.refreshDescriptions()
+          : undefined;
+      return wait.then(retry, retry);
+    }
+    if (!this.control || connectionId !== this.connectionId)
+      return Promise.resolve(undefined);
+    const result = this.pendingChanges(cwd, info.clientName)
+      .then((pending) => {
+        // Starting a full refresh or disposing the provider advances the sequence.
+        if (
+          seq !== this.sequence ||
+          connectionId !== this.s.connectionId ||
+          generation !== this.s.generation
+        )
+          return;
+        const rows = pending.filter(
+          (row) =>
+            row.client === info.clientName &&
+            row.change &&
+            row.desc !== undefined,
+        );
+        for (const row of rows) {
+          const group = this.groups.get(row.change);
+          if (!group || row.change === "default") continue;
+          // Shelf actions and file rows belong to the most recent full refresh.
+          const hasShelf =
+            group.contextValue === "p4Shelf" ||
+            group.contextValue === "p4OwnedShelf";
+          const label = changelistLabel(row, hasShelf);
+          if (label !== group.label) group.label = label;
+        }
+        return rows;
+      })
+      .finally(() => {
+        this.descriptions = undefined;
+      });
+    this.descriptions = { seq, generation, result };
+    return result;
+  }
   private async readGroups(seq: number) {
     const { cwd, info, connectionId } = this.s;
     if (!cwd) return;
@@ -188,7 +258,7 @@ export class Scm implements v.FileDecorationProvider {
         "depotFile,clientFile,change,action,haveRev,headRev,headAction",
         "//" + info.clientName + "/...",
       ]),
-      this.s.query(cwd, ["changes", "-s", "pending", "-c", info.clientName]),
+      this.pendingChanges(cwd, info.clientName),
     ]);
     if (
       seq !== this.sequence ||
@@ -222,16 +292,7 @@ export class Scm implements v.FileDecorationProvider {
     const shelfChanges = new Set(shelfIds);
     for (const c of pending) {
       if (c.change)
-        labels.set(
-          c.change,
-          [
-            "#" + c.change,
-            shelfChanges.has(c.change) && "Shelf",
-            firstLine(c.desc),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        );
+        labels.set(c.change, changelistLabel(c, shelfChanges.has(c.change)));
     }
     const openedByChange = new Map<string, Row[]>();
     let openedCount = 0;
