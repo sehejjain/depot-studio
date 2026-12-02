@@ -30,6 +30,56 @@ type OriginLayout = {
 
 type LineSpan = { start: number; end: number };
 
+function originRevision(row: Row) {
+  if (!row.originDepot) return "";
+  return row.originDepot + (row.originRev ? "#" + row.originRev : "");
+}
+
+type OriginAnchor = {
+  uri: v.Uri | string;
+  lineNumber: number;
+  version?: number;
+  change?: string;
+  annotation?: number;
+};
+function originIdentity(info?: Row) {
+  return (
+    info &&
+    JSON.stringify([
+      info.serverAddress,
+      info.serverID,
+      info.serverRoot,
+      info.userName,
+      info.clientName,
+      info.clientRoot,
+      info.clientStream,
+    ])
+  );
+}
+
+function originArgument(
+  doc: v.TextDocument,
+  line: number,
+  row: Row,
+  annotation?: number,
+) {
+  return {
+    uri: doc.uri.toString(),
+    lineNumber: line + 1,
+    annotation,
+    version: doc.version,
+    change: row.lower,
+  };
+}
+
+function originDepot(row: Row) {
+  // -I returns an integration chain. The deepest matching changelist owns this line.
+  let depot = "";
+  for (let i = 0; row["depotFile" + i]; i++)
+    if (row["lower" + i] === row.lower) depot = row["depotFile" + i];
+  return depot;
+}
+
 function visibleOriginSpans(editor: v.TextEditor, lineCount: number) {
   // Keep a small gutter buffer when scrolling. Folded editors can expose
   // several disjoint ranges, and their buffers can overlap.
@@ -48,7 +98,12 @@ function visibleOriginSpans(editor: v.TextEditor, lineCount: number) {
   return spans;
 }
 
-function originMark(layout: OriginLayout, line: number, id?: string) {
+function originMark(
+  layout: OriginLayout,
+  line: number,
+  selectedLine: number,
+  id?: string,
+) {
   const block = layout.lines[line];
   const selected = id !== undefined && block.id === id;
   const label = block.id ? "#" + block.id : "Local";
@@ -62,7 +117,8 @@ function originMark(layout: OriginLayout, line: number, id?: string) {
     renderOptions: {
       before: {
         contentText:
-          (selected ? "▎" : " ") + (block.start === line ? label : " "),
+          (selected ? "▎" : " ") +
+          (block.start === line || selectedLine === line ? label : " "),
         width: layout.width,
         fontWeight: selected ? "bold" : "normal",
         color: new v.ThemeColor(color),
@@ -91,10 +147,11 @@ export class History
   private readonly layouts = new Map<string, OriginLayout>();
   private readonly painted = new WeakMap<
     v.TextEditor,
-    { layout: OriginLayout; id?: string; spans: LineSpan[] }
+    { layout: OriginLayout; selectedLine: number; spans: LineSpan[] }
   >();
   private inspecting = false;
   private inspectedBlock?: OriginBlock;
+  private inspectedRevision?: string;
 
   originItems(): v.TreeItem[] {
     const editor = v.window.activeTextEditor;
@@ -104,7 +161,7 @@ export class History
     const line = editor.selection.active.line;
     const layout = this.layouts.get(key);
     const block = layout?.lines[line];
-    if (!layout || !block || this.focused.has(key)) return [];
+    if (!layout || !block) return [];
     const row = this.attribution.get(key)?.[line];
     if (!row)
       return [
@@ -147,7 +204,23 @@ export class History
       );
       location.tooltip = "Go to the next block from #" + row.lower;
     }
-    return [subject, author, location];
+    const reveal = new v.TreeItem(
+      "Reveal #" + row.lower + " in Perforce Changelists",
+    );
+    reveal.description = originRevision(row);
+    reveal.tooltip = reveal.description;
+    reveal.iconPath = new v.ThemeIcon("list-tree");
+    reveal.command = command(
+      "revealOrigin",
+      "Reveal changelist",
+      originArgument(
+        editor.document,
+        line,
+        row,
+        this.annotationScopes.get(key)?.id,
+      ),
+    );
+    return [subject, author, location, reveal];
   }
 
   nextBlock() {
@@ -156,7 +229,7 @@ export class History
     const key = editor.document.uri.toString();
     const layout = this.layouts.get(key);
     const current = layout?.lines[editor.selection.active.line];
-    if (this.focused.has(key) || !current?.id || !layout) return;
+    if (!current?.id || !layout) return;
     const blocks = layout.byChange.get(current.id)!;
     const target = blocks[(blocks.indexOf(current) + 1) % blocks.length];
     editor.selection = new v.Selection(target.start, 0, target.start, 0);
@@ -165,11 +238,21 @@ export class History
 
   activeEditor(editor?: v.TextEditor) {
     const key = editor?.document.uri.toString();
-    const layout =
-      key && !this.focused.has(key) ? this.layouts.get(key) : undefined;
-    const inspecting = !!layout?.lines.length;
+    const layout = key ? this.layouts.get(key) : undefined;
+    const inspecting = !!layout;
     const block = editor && layout?.lines[editor.selection.active.line];
-    if (this.inspecting === inspecting && this.inspectedBlock === block) return;
+    const row =
+      key &&
+      editor &&
+      this.attribution.get(key)?.[editor.selection.active.line];
+    const revision = row ? originRevision(row) : undefined;
+    if (
+      this.inspecting === inspecting &&
+      this.inspectedBlock === block &&
+      this.inspectedRevision === revision
+    )
+      return;
+    this.inspectedRevision = revision;
     if (this.inspecting !== inspecting) {
       this.inspecting = inspecting;
       void v.commands.executeCommand(
@@ -189,6 +272,12 @@ export class History
   });
   private readonly focused = new Set<string>();
   private readonly attribution = new Map<string, Array<Row | undefined>>();
+  private readonly annotationScopes = new Map<
+    string,
+    { id: number; generation: number; identity?: string }
+  >();
+  private nextAnnotation = 0;
+  private snapshotRequests = new Map<string, symbol>();
   private readonly workingCopies = new Map<string, { rows?: Row[] }>();
   private readonly revisionReads: RevisionReads;
   constructor(private readonly s: Session) {
@@ -202,6 +291,8 @@ export class History
     this.inspectEvent.dispose();
     this.inlineMark.dispose();
     this.attribution.clear();
+    this.annotationScopes.clear();
+    this.snapshotRequests.clear();
     this.workingCopies.clear();
     this.layouts.clear();
   }
@@ -641,14 +732,40 @@ export class History
   }
 
   private async origins(cwd: string, depot: string, rev: string) {
-    const [origins, log] = await Promise.all([
+    const [origins, log, [info]] = await Promise.all([
       this.annotationRows(cwd, depot, rev),
       this.list(cwd, depot + "#" + rev, 100).catch(() => []),
+      this.s.query(cwd, ["info"]),
     ]);
-    const subjects = new Map(log.map((r) => [r.change, firstLine(r.desc)]));
-    return origins.map(
-      (r) => ({ ...r, subject: subjects.get(r.lower) ?? "" }) as Row,
-    );
+    const targetRevisions = new Map(log.map((r) => [r.change, r]));
+    const revisions = new Map<string, string>(),
+      missing = new Set<string>();
+    for (const row of origins) {
+      row.originDepot = originDepot(row);
+      const known = targetRevisions.get(row.lower);
+      row.subject = known ? firstLine(known.desc) : "";
+      if (known && row.originDepot === depot) row.originRev = known.rev;
+      else if (
+        row.originDepot.startsWith("//") &&
+        !/[@#*\r\n\0]|\.\.\./.test(row.originDepot) &&
+        /^[1-9]\d*$/.test(row.lower)
+      )
+        missing.add(row.originDepot + "@=" + row.lower);
+    }
+    const specs = [...missing];
+    for (let start = 0; start < specs.length; start += 256) {
+      const rows = await this.s
+        .query(cwd, ["-x", "-", "files"], {
+          input: specs.slice(start, start + 256).join("\n") + "\n",
+        })
+        .catch(() => []);
+      for (const row of rows)
+        if (/^[1-9]\d*$/.test(row.rev))
+          revisions.set(row.depotFile + "@=" + row.change, row.rev);
+    }
+    for (const row of origins)
+      row.originRev ||= revisions.get(row.originDepot + "@=" + row.lower) ?? "";
+    return { rows: origins, identity: originIdentity(info) };
   }
   async annotate(uri?: v.Uri, step = 0) {
     const f = await this.file(uri);
@@ -677,55 +794,131 @@ export class History
     current = () => true,
     preserveFocus = false,
     deleted = false,
+    focused = false,
   ) {
+    const generation = this.s.generation;
     const snapshot = revisionUri(cwd, depot, "#" + rev);
-    const doc = await v.workspace.openTextDocument(snapshot);
-    if (!current()) return;
-    const rows = deleted ? [] : await this.origins(cwd, depot, rev);
-    if (!current()) return;
-    let selection: v.Range | undefined;
-    if (source && source.document !== doc) {
-      const line = source.selection.active.line;
-      const mapping = lineMap(
-        source.document.getText().split(/\r?\n/),
-        doc.getText().split(/\r?\n/),
-      );
-      let target = mapping.indexOf(line);
-      if (target < 0)
-        target = mapping.findIndex((n) => n !== undefined && n > line);
-      if (target < 0) target = Math.min(line, doc.lineCount - 1);
-      selection = new v.Range(target, 0, target, 0);
+    const key = snapshot.toString(),
+      ticket = Symbol();
+    this.snapshotRequests.set(key, ticket);
+    const live = () =>
+      this.snapshotRequests.get(key) === ticket &&
+      current() &&
+      this.s.generation === generation;
+    try {
+      const doc = await v.workspace.openTextDocument(snapshot);
+      if (!live()) return;
+      const { rows, identity } = deleted
+        ? { rows: [], identity: undefined }
+        : await this.origins(cwd, depot, rev);
+      if (!live()) return;
+      let selection: v.Range | undefined;
+      if (source && source.document !== doc) {
+        const line = source.selection.active.line;
+        const mapping = lineMap(
+          source.document.getText().split(/\r?\n/),
+          doc.getText().split(/\r?\n/),
+        );
+        let target = mapping.indexOf(line);
+        if (target < 0)
+          target = mapping.findIndex((n) => n !== undefined && n > line);
+        if (target < 0) target = Math.min(line, doc.lineCount - 1);
+        selection = new v.Range(target, 0, target, 0);
+      }
+      if (focused) this.focused.add(snapshot.toString());
+      else this.focused.delete(snapshot.toString());
+      this.attribution.set(snapshot.toString(), rows);
+      this.annotationScopes.set(key, {
+        id: ++this.nextAnnotation,
+        identity,
+        generation,
+      });
+      const editor = await v.window.showTextDocument(doc, {
+        preview: true,
+        preserveFocus,
+        viewColumn: source?.viewColumn,
+        selection,
+      });
+      for (const visible of v.window.visibleTextEditors)
+        if (visible.document === editor.document) this.paint(visible);
+      return { uri: snapshot, lines: rows.length };
+    } finally {
+      if (this.snapshotRequests.get(key) === ticket)
+        this.snapshotRequests.delete(key);
     }
-    this.focused.delete(snapshot.toString());
-    this.attribution.set(snapshot.toString(), rows);
-    const editor = await v.window.showTextDocument(doc, {
-      preview: true,
-      preserveFocus,
-      viewColumn: source?.viewColumn,
-      selection,
-    });
-    for (const visible of v.window.visibleTextEditors)
-      if (visible.document === editor.document) this.paint(visible);
-    return { uri: snapshot, lines: rows.length };
   }
-  async toggleWorking(uri?: v.Uri, focused = false) {
+  private showTarget(uri: v.Uri) {
+    const active = v.window.activeTextEditor;
+    if (active?.document.uri.toString() === uri.toString())
+      return Promise.resolve(active);
+    const groups = v.window.tabGroups;
+    const group = [groups.activeTabGroup, ...groups.all].find((g) =>
+      g.tabs.some(
+        (t) =>
+          t.input instanceof v.TabInputText &&
+          t.input.uri.toString() === uri.toString(),
+      ),
+    );
+    return v.window.showTextDocument(uri, {
+      preview: false,
+      viewColumn: group?.viewColumn,
+    });
+  }
+
+  async annotateMode(
+    uri = v.window.activeTextEditor?.document.uri,
+    focused = false,
+  ) {
+    if (!uri || uri.scheme === "file")
+      return this.toggleWorking(uri, focused, false);
+    if (uri.scheme !== "p4-revision")
+      throw new Error(
+        "Choose a working file or a submitted file revision to annotate.",
+      );
+    const { cwd, depot, version } = revisionData(uri);
+    if (!version.startsWith("#"))
+      throw new Error("Choose a submitted file revision to annotate.");
+    const editor = await this.showTarget(uri);
+    return this.showAnnotated(
+      cwd,
+      depot,
+      version.slice(1),
+      editor,
+      () => true,
+      false,
+      false,
+      focused,
+    );
+  }
+
+  async toggleWorking(uri?: v.Uri, focused = false, toggle = true) {
     const local = await this.s.currentFile(uri);
-    await v.window.showTextDocument(local);
+    await this.showTarget(local);
     const key = local.toString();
-    if (this.workingCopies.has(key) && this.focused.has(key) === focused) {
+    if (
+      toggle &&
+      this.workingCopies.has(key) &&
+      this.focused.has(key) === focused
+    ) {
       this.clearWorking(key);
       return;
     }
     if (focused) this.focused.add(key);
     else this.focused.delete(key);
-    if (!this.workingCopies.has(key)) await this.loadWorking(local);
+    if (!this.workingCopies.get(key)?.rows) await this.loadWorking(local);
     else
       for (const editor of v.window.visibleTextEditors)
         if (editor.document.uri.toString() === key) this.paint(editor);
   }
 
+  hideAnnotations(uri = v.window.activeTextEditor?.document.uri) {
+    if (uri) this.clearWorking(uri.toString());
+  }
+
   private clearWorking(key: string) {
     this.workingCopies.delete(key);
+    this.annotationScopes.delete(key);
+    this.snapshotRequests.delete(key);
     this.focused.delete(key);
     this.attribution.delete(key);
     this.layouts.delete(key);
@@ -739,6 +932,7 @@ export class History
   }
   private async loadWorking(local: v.Uri) {
     const key = local.toString();
+    const generation = this.s.generation;
     const pending = { rows: this.workingCopies.get(key)?.rows };
     this.workingCopies.set(key, pending);
     try {
@@ -755,9 +949,22 @@ export class History
         );
       if (!/^(text|unicode|utf\d+)/.test(file.headType))
         throw new Error("Choose a text file to annotate.");
-      const rows = await this.origins(cwd, file.depotFile, file.haveRev);
-      if (this.workingCopies.get(key) !== pending) return;
+      const { rows, identity } = await this.origins(
+        cwd,
+        file.depotFile,
+        file.haveRev,
+      );
+      if (
+        this.workingCopies.get(key) !== pending ||
+        this.s.generation !== generation
+      )
+        return;
       pending.rows = rows;
+      this.annotationScopes.set(key, {
+        id: ++this.nextAnnotation,
+        identity,
+        generation,
+      });
     } catch (e) {
       if (this.workingCopies.get(key) !== pending) return;
       this.clearWorking(key);
@@ -770,12 +977,13 @@ export class History
     const key = editor.document.uri.toString();
     const layout = this.layouts.get(key);
     if (!layout || this.focused.has(key)) return;
-    const id = layout.lines[editor.selection.active.line]?.id;
+    const selectedLine = editor.selection.active.line;
+    const id = layout.lines[selectedLine]?.id;
     const spans = visibleOriginSpans(editor, layout.lines.length);
     const previous = this.painted.get(editor);
     if (
       previous?.layout === layout &&
-      previous.id === id &&
+      previous.selectedLine === selectedLine &&
       previous.spans.length === spans.length &&
       spans.every(
         (span, i) =>
@@ -787,9 +995,9 @@ export class History
     const marks: v.DecorationOptions[] = [];
     for (const span of spans)
       for (let line = span.start; line <= span.end; line++)
-        marks.push(originMark(layout, line, id));
+        marks.push(originMark(layout, line, selectedLine, id));
     editor.setDecorations(this.marks, marks);
-    this.painted.set(editor, { layout, id, spans });
+    this.painted.set(editor, { layout, selectedLine, spans });
   }
   selection(editor: v.TextEditor) {
     const key = editor.document.uri.toString();
@@ -802,9 +1010,15 @@ export class History
     const rows = this.attribution.get(key);
     if (!rows || index >= rows.length) {
       editor.setDecorations(this.inlineMark, []);
+      editor.setDecorations(this.marks, []);
       return;
     }
     const row = rows[index];
+    const layout = this.layouts.get(key);
+    if (layout?.lines[index])
+      editor.setDecorations(this.marks, [
+        originMark(layout, index, index, row?.lower),
+      ]);
     const line = editor.document.lineAt(index);
     editor.setDecorations(this.inlineMark, [
       {
@@ -812,7 +1026,7 @@ export class History
         renderOptions: {
           after: {
             contentText: row
-              ? [row.subject, row.user, "#" + row.lower]
+              ? [row.user, originRevision(row), row.subject]
                   .filter(Boolean)
                   .join(" · ")
               : "Working copy",
@@ -874,50 +1088,112 @@ export class History
     const row = rows[pos.line];
     if (!row)
       return new v.Hover("Working copy · This line has no submitted origin.");
-    const cwd =
-      doc.uri.scheme === "file"
-        ? path.dirname(doc.uri.fsPath)
-        : revisionData(doc.uri).cwd;
     const card = new v.MarkdownString();
-    card.isTrusted = { enabledCommands: ["p4Workbench.review"] };
+    card.isTrusted = {
+      enabledCommands: ["p4Workbench.revealOrigin", "p4Workbench.origin"],
+    };
     card
       .appendMarkdown("**")
       .appendText(row.subject || "#" + row.lower)
       .appendMarkdown("**\n\n")
       .appendText(row.user + "  ·  " + row.time)
       .appendMarkdown("\n\n");
-    if (row.depotFile0) card.appendText(row.depotFile0).appendMarkdown("\n\n");
-    const args = encodeURIComponent(
-      JSON.stringify([cwd, row.lower, "submitted"]),
+    if (originRevision(row))
+      card.appendText(originRevision(row)).appendMarkdown("\n\n");
+    const revealArgs = encodeURIComponent(
+      JSON.stringify([
+        originArgument(
+          doc,
+          pos.line,
+          row,
+          this.annotationScopes.get(doc.uri.toString())?.id,
+        ),
+      ]),
+    );
+    const anchorArgs = revealArgs.replaceAll("(", "%28").replaceAll(")", "%29");
+    card.appendMarkdown(
+      "[Reveal #" +
+        row.lower +
+        " in Perforce Changelists](command:p4Workbench.revealOrigin?" +
+        anchorArgs +
+        ")  ·  ",
     );
     card.appendMarkdown(
-      "[Review #" + row.lower + "](command:p4Workbench.review?" + args + ")",
+      "[Review #" +
+        row.lower +
+        "](command:p4Workbench.origin?" +
+        anchorArgs +
+        ")",
     );
     return new v.Hover(card, doc.lineAt(pos.line).range);
   }
   forget(doc: v.TextDocument) {
+    this.annotationScopes.delete(doc.uri.toString());
+    this.snapshotRequests.delete(doc.uri.toString());
     this.layouts.delete(doc.uri.toString());
     this.focused.delete(doc.uri.toString());
     this.attribution.delete(doc.uri.toString());
     this.workingCopies.delete(doc.uri.toString());
   }
-  async origin() {
-    const e = v.window.activeTextEditor;
-    const r =
-      e &&
-      this.attribution.get(e.document.uri.toString())?.[
-        e.selection.active.line
-      ];
-    if (!e || !r)
-      throw new Error("Select an attributed line in an annotated revision.");
+  async originTarget(arg?: v.Uri | OriginAnchor) {
+    const active = v.window.activeTextEditor;
+    const anchor = arg && !(arg instanceof v.Uri) ? arg : undefined;
+    const uri =
+      arg instanceof v.Uri ? arg : (anchor?.uri ?? active?.document.uri);
+    if (
+      !uri ||
+      (anchor && (!anchor.uri || !Number.isInteger(anchor.lineNumber)))
+    )
+      return;
+    const key = uri.toString();
+    const doc = v.workspace.textDocuments.find((d) => d.uri.toString() === key);
+    const scope = this.annotationScopes.get(key);
+    if (
+      !doc ||
+      !scope?.identity ||
+      scope.generation !== this.s.generation ||
+      (anchor?.annotation !== undefined && scope.id !== anchor.annotation) ||
+      this.layouts.get(key)?.version !== doc.version ||
+      (anchor?.version !== undefined && anchor.version !== doc.version)
+    )
+      return;
+    const editor =
+      active?.document === doc
+        ? active
+        : v.window.visibleTextEditors.find((e) => e.document === doc);
+    const line = anchor ? anchor.lineNumber - 1 : editor?.selection.active.line;
+    if (line === undefined || !Number.isInteger(line) || line < 0) return;
+    const row = this.attribution.get(key)?.[line];
+    if (
+      !row ||
+      !/^[1-9]\d*$/.test(row.lower) ||
+      (anchor?.change !== undefined && anchor.change !== row.lower)
+    )
+      return;
     const cwd =
-      e.document.uri.scheme === "file"
-        ? await this.s.directoryFor(e.document.uri)
-        : revisionData(e.document.uri).cwd;
-    await v.commands.executeCommand(
+      doc.uri.scheme === "file"
+        ? path.dirname(doc.uri.fsPath)
+        : revisionData(doc.uri).cwd;
+    const version = doc.version;
+    const [info] = await this.s.query(cwd, ["info"]);
+    if (
+      this.annotationScopes.get(key) !== scope ||
+      this.s.generation !== scope.generation ||
+      originIdentity(info) !== scope.identity ||
+      doc.isClosed ||
+      version !== doc.version
+    )
+      return;
+    return { cwd, change: row.lower };
+  }
+  async origin(arg?: v.Uri | OriginAnchor) {
+    const target = await this.originTarget(arg);
+    if (!target)
+      throw new Error("Select a submitted line in a current annotation.");
+    return v.commands.executeCommand(
       "p4Workbench.review",
-      cwd,
-      r.lower,
+      target.cwd,
+      target.change,
       "submitted",
     );
   }

@@ -2,10 +2,11 @@
   "name": "p4-workbench",
   "displayName": "P4 Workbench",
   "description": "Trace a line, compare revisions, and review Perforce workspaces in VS Code.",
-  "version": "0.8.0-preview.2",
+  "version": "0.8.0-preview.3",
   "publisher": "sehejjain",
   "private": true,
   "license": "MIT",
+  "icon": "media/extension-icon.png",
   "repository": "https://github.com/sehejjain/p4-workbench.git",
   "engines": {
     "vscode": "^1.146.0"
@@ -495,6 +496,72 @@
         "title": "Clear Pinned Review Context",
         "category": "P4 Workbench",
         "icon": "$(clear-all)"
+      },
+      {
+        "command": "p4Workbench.inspectSettings",
+        "title": "Inspect Effective P4 Workbench Settings…",
+        "category": "P4 Workbench",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "p4Workbench.connectionStatus",
+        "title": "Show Perforce Connection Status",
+        "category": "P4 Workbench",
+        "icon": "$(server)"
+      },
+      {
+        "command": "p4Workbench.annotateLine",
+        "title": "Annotate Line",
+        "category": "P4 Workbench",
+        "icon": "$(git-commit)"
+      },
+      {
+        "command": "p4Workbench.annotateFile",
+        "title": "Annotate File",
+        "category": "P4 Workbench",
+        "icon": "$(person)"
+      },
+      {
+        "command": "p4Workbench.revealOrigin",
+        "title": "Reveal Line Changelist",
+        "category": "P4 Workbench",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "p4Workbench.renameChangelist",
+        "title": "Rename Changelist…",
+        "category": "P4 Workbench",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "p4Workbench.revertChangelistFiles",
+        "title": "Revert Opened Files in Changelist…",
+        "category": "P4 Workbench",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "p4Workbench.revertOpenedFile",
+        "title": "Revert File…",
+        "category": "P4 Workbench",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "p4Workbench.fileHistoryCompareWorking",
+        "title": "Compare with Working Copy",
+        "category": "P4 Workbench",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "p4Workbench.reconcileWorkspace",
+        "title": "Reconcile Entire Perforce Workspace…",
+        "category": "P4 Workbench",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "p4Workbench.hideAnnotations",
+        "title": "Hide Annotations",
+        "category": "P4 Workbench",
+        "icon": "$(eye-closed)"
       }
     ],
     "menus": {
@@ -543,6 +610,11 @@
           "command": "p4Workbench.nextOriginBlock",
           "when": "view == p4Workbench.lineOrigin",
           "group": "navigation"
+        },
+        {
+          "command": "p4Workbench.inspectSettings",
+          "when": "view == p4Workbench.workspace",
+          "group": "2_settings"
         }
       ],
       "view/item/context": [
@@ -638,6 +710,11 @@
           "command": "p4Workbench.pinReviewContext",
           "when": "view == p4Workbench.workspace && viewItem =~ /^(integrationFile|integrationPreviewOnly)$/",
           "group": "1_context"
+        },
+        {
+          "command": "p4Workbench.fileHistoryCompareWorking",
+          "when": "view == p4Workbench.fileHistory && viewItem == fileHistoryRevision",
+          "group": "inline@1"
         }
       ],
       "timeline/item/context": [
@@ -769,6 +846,34 @@
         {
           "command": "p4Workbench.clearReviewContext",
           "when": "p4Workbench.hasPinnedContext"
+        },
+        {
+          "command": "p4Workbench.renameChangelist",
+          "when": "false"
+        },
+        {
+          "command": "p4Workbench.revertChangelistFiles",
+          "when": "false"
+        },
+        {
+          "command": "p4Workbench.revertOpenedFile",
+          "when": "false"
+        },
+        {
+          "command": "p4Workbench.fileHistoryCompareWorking",
+          "when": "false"
+        },
+        {
+          "command": "p4Workbench.workingAnnotation",
+          "when": "false"
+        },
+        {
+          "command": "p4Workbench.p4Annotate",
+          "when": "false"
+        },
+        {
+          "command": "p4Workbench.hideAnnotations",
+          "when": "p4Workbench.inspecting"
         }
       ],
       "editor/title": [
@@ -791,11 +896,6 @@
           "command": "p4Workbench.applySpec",
           "when": "p4Workbench.editingSpec",
           "group": "navigation"
-        },
-        {
-          "command": "p4Workbench.workingAnnotation",
-          "when": "p4Workbench.connected && resourceScheme == file && resourceLangId != p4-changespec",
-          "group": "navigation@8"
         },
         {
           "command": "p4Workbench.history",
@@ -826,6 +926,21 @@
           "command": "p4Workbench.clearReviewContext",
           "when": "p4Workbench.hasPinnedContext && resourceScheme == p4-review-context",
           "group": "navigation@2"
+        },
+        {
+          "command": "p4Workbench.annotateLine",
+          "when": "p4Workbench.connected && resourceScheme =~ /^(file|p4-revision)$/ && resourceLangId != p4-changespec",
+          "group": "navigation@7"
+        },
+        {
+          "command": "p4Workbench.annotateFile",
+          "when": "p4Workbench.connected && resourceScheme =~ /^(file|p4-revision)$/ && resourceLangId != p4-changespec",
+          "group": "navigation@8"
+        },
+        {
+          "command": "p4Workbench.hideAnnotations",
+          "when": "p4Workbench.inspecting",
+          "group": "1_perforce"
         }
       ],
       "editor/context": [
@@ -838,6 +953,11 @@
           "command": "p4Workbench.pinReviewContext",
           "when": "editorTextFocus && isWorkspaceTrusted && resourceScheme =~ /^(file|p4-revision|p4-annotate)$/",
           "group": "p4Workbench"
+        },
+        {
+          "command": "p4Workbench.revealOrigin",
+          "when": "p4Workbench.connected && resourceScheme =~ /^(file|p4-revision)$/ && resourceLangId != p4-changespec",
+          "group": "p4Workbench"
         }
       ],
       "explorer/context": [
@@ -845,6 +965,11 @@
           "submenu": "p4Workbench.fileMenu",
           "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "navigation@99"
+        },
+        {
+          "command": "p4Workbench.reconcile",
+          "when": "isWorkspaceTrusted && explorerResourceIsFolder && resourceScheme == file",
+          "group": "1_perforce"
         }
       ],
       "scm/resourceState/context": [
@@ -873,10 +998,6 @@
           "group": "2_workspace@1"
         },
         {
-          "command": "p4Workbench.revert",
-          "when": "scmProvider == p4Workbench && scmResourceState =~ /^p4(Opened|Deleted)$/ && !listMultiSelection"
-        },
-        {
           "command": "p4Workbench.openWorking",
           "when": "scmProvider == p4Workbench && scmResourceState == p4Opened && !listMultiSelection",
           "group": "inline@1"
@@ -890,6 +1011,16 @@
           "command": "p4Workbench.history",
           "when": "scmProvider == p4Workbench && !listMultiSelection",
           "group": "1_inspect"
+        },
+        {
+          "command": "p4Workbench.revertOpenedFile",
+          "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceState =~ /^p4(Opened|Deleted)$/",
+          "group": "inline@3"
+        },
+        {
+          "command": "p4Workbench.unshelveSelected",
+          "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceState == p4Shelved",
+          "group": "2_shelf@1"
         }
       ],
       "p4Workbench.fileMenu": [
@@ -900,10 +1031,6 @@
         {
           "command": "p4Workbench.history",
           "group": "1_history@0"
-        },
-        {
-          "command": "p4Workbench.workingAnnotation",
-          "group": "1_history@1"
         },
         {
           "command": "p4Workbench.annotate",
@@ -970,16 +1097,22 @@
           "group": "3_info@2"
         },
         {
-          "command": "p4Workbench.p4Annotate",
-          "group": "1_history@0"
-        },
-        {
           "command": "p4Workbench.annotateOutput",
           "group": "1_history@2"
         },
         {
           "command": "p4Workbench.syncPreview",
           "group": "2_workspace@0"
+        },
+        {
+          "command": "p4Workbench.annotateLine",
+          "when": "p4Workbench.connected && resourceScheme == file && resourceLangId != p4-changespec",
+          "group": "1_history@7"
+        },
+        {
+          "command": "p4Workbench.annotateFile",
+          "when": "p4Workbench.connected && resourceScheme == file && resourceLangId != p4-changespec",
+          "group": "1_history@8"
         }
       ],
       "scm/title": [
@@ -1007,6 +1140,11 @@
           "command": "p4Workbench.syncPreview",
           "when": "scmProvider == p4Workbench",
           "group": "navigation@2"
+        },
+        {
+          "command": "p4Workbench.reconcileWorkspace",
+          "when": "scmProvider == p4Workbench",
+          "group": "1_perforce@2"
         }
       ],
       "scm/resourceGroup/context": [
@@ -1044,6 +1182,45 @@
           "command": "p4Workbench.reviewDetails",
           "when": "scmProvider == p4Workbench && !listMultiSelection",
           "group": "3_details"
+        },
+        {
+          "command": "p4Workbench.renameChangelist",
+          "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceGroup != cl-default",
+          "group": "2_change@0"
+        },
+        {
+          "command": "p4Workbench.revertChangelistFiles",
+          "when": "scmProvider == p4Workbench && !listMultiSelection",
+          "group": "2_change@8"
+        },
+        {
+          "command": "p4Workbench.unshelve",
+          "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceGroupState =~ /^p4(OwnedShelf|Shelf)$/",
+          "group": "3_shelf@1"
+        },
+        {
+          "command": "p4Workbench.unshelveSelected",
+          "when": "scmProvider == p4Workbench && !listMultiSelection && scmResourceGroupState =~ /^p4(OwnedShelf|Shelf)$/",
+          "group": "3_shelf@2"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "p4Workbench.annotateLine",
+          "when": "p4Workbench.connected && resourceScheme =~ /^(file|p4-revision)$/ && resourceLangId != p4-changespec",
+          "group": "1_perforce@7"
+        },
+        {
+          "command": "p4Workbench.annotateFile",
+          "when": "p4Workbench.connected && resourceScheme =~ /^(file|p4-revision)$/ && resourceLangId != p4-changespec",
+          "group": "1_perforce@8"
+        }
+      ],
+      "editor/lineNumber/context": [
+        {
+          "command": "p4Workbench.revealOrigin",
+          "when": "p4Workbench.connected && resourceScheme =~ /^(file|p4-revision)$/ && resourceLangId != p4-changespec",
+          "group": "1_perforce"
         }
       ]
     },
@@ -1110,29 +1287,110 @@
         "contents": "[Connect Perforce Workspace](command:p4Workbench.connect)\n[Open Workspace Hub](command:p4Workbench.openWorkspaceHub)"
       }
     ],
-    "configuration": {
-      "title": "P4 Workbench",
-      "properties": {
-        "p4Workbench.executable": {
-          "type": "string",
-          "default": "p4",
-          "scope": "machine",
-          "description": "Path to the Perforce command-line executable on the extension host."
-        },
-        "p4Workbench.codeReviewUrl": {
-          "type": "string",
-          "default": "",
-          "scope": "machine-overridable",
-          "description": "Base URL for your P4 Code Review server, used when copying a changelist URL."
-        },
-        "p4Workbench.visualExecutable": {
-          "type": "string",
-          "default": "p4vc",
-          "scope": "machine",
-          "description": "Path to the optional P4VC launcher for visual merging, image time-lapse and review requests."
+    "configuration": [
+      {
+        "id": "connection",
+        "title": "Connection",
+        "properties": {
+          "p4Workbench.executable": {
+            "type": "string",
+            "default": "p4",
+            "scope": "machine",
+            "description": "Path to the Perforce command-line executable on the extension host."
+          },
+          "p4Workbench.autoConnect": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Connect automatically when a trusted folder belongs to a Perforce client workspace."
+          }
+        }
+      },
+      {
+        "id": "fileAutomation",
+        "title": "File Automation",
+        "properties": {
+          "p4Workbench.autoEditOnSave": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Open mapped, tracked files for edit when saving."
+          },
+          "p4Workbench.autoAddOnCreate": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Mark new, mapped files created in VS Code for add."
+          },
+          "p4Workbench.autoDeleteOnRemove": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Mark tracked files removed in VS Code for delete."
+          }
+        }
+      },
+      {
+        "id": "changelists",
+        "title": "Changelists & Workspace",
+        "properties": {
+          "p4Workbench.changelistOrder": {
+            "type": "string",
+            "default": "descending",
+            "scope": "resource",
+            "description": "Sort numbered pending changelists in Source Control.",
+            "enum": [
+              "ascending",
+              "descending"
+            ]
+          }
+        }
+      },
+      {
+        "id": "review",
+        "title": "Diff & Code Review",
+        "properties": {
+          "p4Workbench.codeReviewUrl": {
+            "type": "string",
+            "default": "",
+            "scope": "machine-overridable",
+            "description": "Base URL for your P4 Code Review server, used when copying a changelist URL."
+          },
+          "p4Workbench.visualExecutable": {
+            "type": "string",
+            "default": "p4vc",
+            "scope": "machine",
+            "description": "Path to the optional P4VC launcher for visual merging, image time-lapse and review requests."
+          }
+        }
+      },
+      {
+        "id": "explorer",
+        "title": "Explorer & UI",
+        "properties": {
+          "p4Workbench.showFileSyncStatus": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Show the active file’s synced revision and available updates in the status bar."
+          }
+        }
+      },
+      {
+        "id": "performance",
+        "title": "Performance & Debug",
+        "properties": {
+          "p4Workbench.treePageSize": {
+            "type": "integer",
+            "default": 100,
+            "scope": "resource",
+            "description": "Number of entries to load per page in the Perforce Changelists and Workspace trees.",
+            "minimum": 1,
+            "maximum": 500
+          }
         }
       }
-    },
+    ],
     "languages": [
       {
         "id": "p4-changespec",

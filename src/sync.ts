@@ -20,6 +20,9 @@ export class FileSync {
     if (
       !this.s.cwd ||
       uri?.scheme !== "file" ||
+      !v.workspace
+        .getConfiguration("p4Workbench", uri)
+        .get("showFileSyncStatus", true) ||
       v.workspace.getWorkspaceFolder(uri) !==
         v.workspace.getWorkspaceFolder(v.Uri.file(this.s.cwd))
     )

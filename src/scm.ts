@@ -6,6 +6,9 @@ import { fileAction, syncLabel } from "./fileStatus";
 import type { Actions } from "./actions";
 import type { OpenedResource } from "./moveFiles";
 
+type ShelfTarget = { connectionId: number; change: string; depot?: string };
+type ShelvedResource = v.SourceControlResourceState & { p4Shelf: ShelfTarget };
+
 export function openScmDiff(
   original: v.Uri,
   working: v.Uri,
@@ -55,6 +58,33 @@ export class Scm implements v.FileDecorationProvider {
     throw new Error(
       "This changelist is no longer in the active workspace. Refresh Source Control.",
     );
+  }
+  shelfTarget(
+    resource: v.SourceControlResourceGroup | v.SourceControlResourceState,
+  ): ShelfTarget {
+    if (resource && "resourceStates" in resource) {
+      const change = this.changeId(resource);
+      if (
+        this.connectionId === this.s.connectionId &&
+        (resource.contextValue === "p4OwnedShelf" ||
+          resource.contextValue === "p4Shelf")
+      )
+        return { change, connectionId: this.connectionId };
+    } else {
+      const target = (resource as Partial<ShelvedResource>)?.p4Shelf;
+      if (
+        target?.depot &&
+        target.connectionId === this.s.connectionId &&
+        this.groups
+          .get(target.change)
+          ?.resourceStates.some(
+            (row) =>
+              (row as Partial<ShelvedResource>).p4Shelf?.depot === target.depot,
+          )
+      )
+        return { ...target };
+    }
+    throw new Error("Select a shelf in the active Perforce workspace.");
   }
   async submitDefault(actions: Actions, source?: v.SourceControl) {
     const control = this.control;
@@ -189,11 +219,18 @@ export class Scm implements v.FileDecorationProvider {
       shelves.map((shelf) => [shelf.change, shelf]),
     );
     const labels = new Map<string, string>([["default", "Default changelist"]]);
+    const shelfChanges = new Set(shelfIds);
     for (const c of pending) {
       if (c.change)
         labels.set(
           c.change,
-          ["#" + c.change, firstLine(c.desc)].filter(Boolean).join(" · "),
+          [
+            "#" + c.change,
+            shelfChanges.has(c.change) && "Shelf",
+            firstLine(c.desc),
+          ]
+            .filter(Boolean)
+            .join(" · "),
         );
     }
     const openedByChange = new Map<string, Row[]>();
@@ -216,8 +253,29 @@ export class Scm implements v.FileDecorationProvider {
       this.groups.delete(id);
       this.snapshots.delete(id);
     }
+    const ascending =
+      v.workspace
+        .getConfiguration("p4Workbench", v.Uri.file(cwd))
+        .get("changelistOrder") === "ascending";
+    const ordered = [...labels.keys()]
+      .filter((id) => id !== "default")
+      .sort((a, b) =>
+        ascending ? Number(a) - Number(b) : Number(b) - Number(a),
+      );
+    ordered.unshift("default");
+    // VS Code appends new groups. Keep the ordered prefix; recreate the suffix at its new position.
+    const existing = [...this.groups.keys()];
+    let prefix = 0;
+    while (prefix < existing.length && ordered[prefix] === existing[prefix])
+      prefix++;
+    for (const id of existing.slice(prefix)) {
+      this.groups.get(id)!.dispose();
+      this.groups.delete(id);
+      this.snapshots.delete(id);
+    }
     const filesByUri = new Map<string, v.FileDecoration>();
-    for (const [id, label] of labels) {
+    for (const id of ordered) {
+      const label = labels.get(id)!;
       let group = this.groups.get(id);
       if (!group) {
         group = this.control.createResourceGroup("cl-" + id, label);
@@ -231,7 +289,9 @@ export class Scm implements v.FileDecorationProvider {
         shelf.user === info.userName &&
         shelf.client === info.clientName
           ? "p4OwnedShelf"
-          : undefined;
+          : shelfChanges.has(id)
+            ? "p4Shelf"
+            : undefined;
       if (group.contextValue !== context) group.contextValue = context;
       const opened = openedByChange.get(id) ?? [];
       const signature = JSON.stringify([opened, shelf]);
@@ -273,7 +333,12 @@ export class Scm implements v.FileDecorationProvider {
         const uri = revisionUri(cwd, file.depotFile, "@=" + shelf.change);
         const tooltip = "Shelved · " + file.action + " · #" + shelf.change;
         filesByUri.set(uri.toString(), new v.FileDecoration("S", tooltip));
-        list.push({
+        const state: ShelvedResource = {
+          p4Shelf: {
+            connectionId,
+            change: shelf.change,
+            depot: file.depotFile,
+          },
           resourceUri: uri,
           contextValue: "p4Shelved",
           decorations: {
@@ -291,7 +356,8 @@ export class Scm implements v.FileDecorationProvider {
             shelf.client,
             false, // SCM appends preserveFocus to custom command arguments.
           ),
-        });
+        };
+        list.push(state);
       }
     }
     for (const r of opened) {

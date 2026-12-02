@@ -113,7 +113,7 @@ function checkBuffers(paths: string[]) {
 
 // Resolve existing ancestor directories so that missing nested directories are
 // supported, but a directory symlink cannot redirect a write outside the client.
-async function physicalDirectory(dir: string): Promise<string> {
+export async function physicalDirectory(dir: string): Promise<string> {
   try {
     return await realpath(dir);
   } catch (error) {
@@ -132,7 +132,7 @@ async function physicalDirectory(dir: string): Promise<string> {
 // Use P4's file-list input once direct arguments would approach Windows'
 // process command-line limit. Keep the entire selection in a single server
 // command for move pairs and for the final mutation.
-function queryFiles(
+export function queryFiles(
   s: Session,
   cwd: string,
   args: string[],

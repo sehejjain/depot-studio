@@ -209,6 +209,49 @@ export class FileHistory
     return review(this.session, cwd, row.change, "submitted");
   }
 
+  async compareWorking(item: v.TreeItem) {
+    const page = this.page;
+    if (!page?.items?.includes(item))
+      throw new Error("Select a revision in the current File History.");
+    const generation = this.session.generation;
+    const [cwd, row] = item.command!.arguments! as [string, Row];
+    const mapping = (await this.session.query(cwd, ["where", page.spec])).at(
+      -1,
+    );
+    if (
+      mapping?.depotFile !== row.depotFile ||
+      mapping.unmap !== undefined ||
+      !path.isAbsolute(mapping.path || "")
+    )
+      throw new Error(
+        "This revision has no mapped working copy in the current client.",
+      );
+
+    const working = v.Uri.file(mapping.path);
+    const dirty = v.workspace.textDocuments.some(
+      (doc) => doc.isDirty && doc.uri.toString() === working.toString(),
+    );
+    if (!dirty) {
+      try {
+        const info = await v.workspace.fs.stat(working);
+        if (info.type & v.FileType.Directory)
+          throw new Error("The working copy is a directory: " + working.fsPath);
+      } catch (error) {
+        if (error instanceof v.FileSystemError && error.code === "FileNotFound")
+          throw new Error("The working copy is missing: " + working.fsPath);
+        throw error;
+      }
+    }
+    if (this.page !== page || this.session.generation !== generation)
+      throw new Error("File History changed. Select the revision again.");
+    return v.commands.executeCommand(
+      "vscode.diff",
+      revisionUri(cwd, row.depotFile, "#" + row.rev),
+      working,
+      path.basename(working.fsPath) + " · rev " + row.rev + " ↔ working",
+    );
+  }
+
   dispose() {
     this.page?.controller?.abort();
     this.page = undefined;
